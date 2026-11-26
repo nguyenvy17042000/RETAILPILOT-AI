@@ -18,7 +18,9 @@ import { useMemo, useState, type FormEvent } from "react";
 
 import { ApiError } from "../../lib/api";
 import { useNotify } from "../../lib/notifications";
+import { PASSWORD_POLICY_HINT, validateNewPassword } from "../../lib/passwordPolicy";
 import { ConfirmModal } from "../ConfirmModal";
+import { PasswordStrengthChecklist } from "../PasswordStrengthChecklist";
 import { adminFetch } from "./adminApi";
 import {
   formatAdminPlanLabel,
@@ -252,8 +254,16 @@ export function AdminUsersTab({
 
   const handleCreateSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!newFullName.trim() || !newIdentifier.trim() || newPassword.length < 8) {
-      onActionError("Vui lòng nhập đầy đủ họ tên, email và mật khẩu (tối thiểu 8 ký tự).");
+    if (!newFullName.trim() || !newIdentifier.trim()) {
+      onActionError("Vui lòng nhập đầy đủ họ tên và email.");
+      return;
+    }
+    const pwdError = validateNewPassword(newPassword, {
+      identifier: newIdentifier.trim(),
+      fieldLabel: "Mật khẩu",
+    });
+    if (pwdError) {
+      onActionError(pwdError);
       return;
     }
     const payload: Record<string, unknown> = {
@@ -516,25 +526,46 @@ export function AdminUsersTab({
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      if (resetPassword.length < 8) return;
+                      const pwdErr = validateNewPassword(resetPassword, {
+                        identifier: u.identifier,
+                        fieldLabel: "Mật khẩu mới",
+                      });
+                      if (pwdErr) {
+                        onActionError(pwdErr);
+                        return;
+                      }
                       resetPwdMutation.mutate({ userId: u.id, newPassword: resetPassword });
                     }}
-                    className="pt-2.5 border-t border-[#E3E7E4] flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                    className="pt-2.5 border-t border-[#E3E7E4] space-y-2"
                   >
-                    <input
-                      type="text"
-                      value={resetPassword}
-                      onChange={(e) => setResetPassword(e.target.value)}
-                      placeholder="Nhập mật khẩu mới (tối thiểu 8 ký tự)"
-                      className="flex-1 min-h-[38px] px-3 rounded-[8px] border border-[#E3E7E4] text-sm"
-                    />
-                    <button
-                      type="submit"
-                      disabled={resetPwdMutation.isPending || resetPassword.length < 8}
-                      className="min-h-[38px] px-4 rounded-[8px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-50 text-[#FFFFFF] text-xs font-semibold cursor-pointer"
-                    >
-                      Lưu mật khẩu
-                    </button>
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <input
+                        type="text"
+                        value={resetPassword}
+                        onChange={(e) => setResetPassword(e.target.value)}
+                        placeholder={PASSWORD_POLICY_HINT}
+                        className="flex-1 min-h-[38px] px-3 rounded-[8px] border border-[#E3E7E4] text-sm"
+                      />
+                      <button
+                        type="submit"
+                        disabled={
+                          resetPwdMutation.isPending ||
+                          Boolean(validateNewPassword(resetPassword, { identifier: u.identifier }))
+                        }
+                        className="min-h-[38px] px-4 rounded-[8px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-50 text-[#FFFFFF] text-xs font-semibold cursor-pointer"
+                      >
+                        Lưu mật khẩu
+                      </button>
+                    </div>
+                    {resetPassword.length > 0 && (() => {
+                      const inlineErr = validateNewPassword(resetPassword, {
+                        identifier: u.identifier,
+                        fieldLabel: "Mật khẩu mới",
+                      });
+                      return inlineErr ? (
+                        <p className="text-xs text-[#C0362C]">{inlineErr}</p>
+                      ) : null;
+                    })()}
                   </form>
                 )}
               </div>
@@ -608,9 +639,16 @@ export function AdminUsersTab({
                   minLength={8}
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="Tối thiểu 8 ký tự"
+                  placeholder={PASSWORD_POLICY_HINT}
                   className="w-full min-h-[40px] px-3 rounded-[9px] border border-[#E3E7E4] text-sm"
                 />
+                {newPassword.length > 0 && (
+                  <PasswordStrengthChecklist
+                    password={newPassword}
+                    identifier={newIdentifier}
+                    compact
+                  />
+                )}
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="space-y-1">

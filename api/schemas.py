@@ -43,10 +43,87 @@ def _normalize_email(value: str, field_label: str = "Email") -> str:
     return cleaned
 
 
+_COMMON_WEAK_PASSWORDS: frozenset[str] = frozenset(
+    {
+        "password",
+        "password1!",
+        "password123",
+        "p@ssw0rd",
+        "passw0rd",
+        "12345678",
+        "123456789",
+        "1234567890",
+        "qwerty123",
+        "qwerty@123",
+        "admin123",
+        "admin@123",
+        "admin123!",
+        "retailpilot",
+        "retailpilot1!",
+        "retailpilot@123",
+        "matkhau1!",
+        "matkhau123",
+        "matkhau@123",
+        "welcome1!",
+        "changeme1!",
+        "letmein1!",
+        "iloveyou1!",
+        "abc12345",
+        "abcd1234",
+        "00000000",
+        "11111111",
+    }
+)
+_REPEATED_CHAR_RUN_RE = re.compile(r"(.)\1{3,}", re.IGNORECASE)
+_UPPER_RE = re.compile(r"[A-Z]")
+_LOWER_RE = re.compile(r"[a-z]")
+_DIGIT_RE = re.compile(r"[0-9]")
+_SPECIAL_RE = re.compile(r"[^A-Za-z0-9\s]")
+
+
 def _validate_password_utf8_bytes(value: str) -> str:
     if len(value.encode("utf-8")) > 72:
         raise ValueError("Mật khẩu tối đa 72 ký tự.")
     return value
+
+
+def validate_strong_password(value: str) -> str:
+    """Enforce strict password complexity, length/UTF-8 byte cap, and weak-pattern rules."""
+    _validate_password_utf8_bytes(value)
+    if len(value) < 8:
+        raise ValueError("Mật khẩu phải có ít nhất 8 ký tự.")
+    if any(ch.isspace() for ch in value):
+        raise ValueError("Mật khẩu không được chứa khoảng trắng.")
+
+    missing_classes: list[str] = []
+    if not _UPPER_RE.search(value):
+        missing_classes.append("chữ in hoa (A-Z)")
+    if not _LOWER_RE.search(value):
+        missing_classes.append("chữ thường (a-z)")
+    if not _DIGIT_RE.search(value):
+        missing_classes.append("chữ số (0-9)")
+    if not _SPECIAL_RE.search(value):
+        missing_classes.append("ký tự đặc biệt (!@#$%)")
+    if missing_classes:
+        raise ValueError(f"Mật khẩu cần thêm: {', '.join(missing_classes)}.")
+
+    if _REPEATED_CHAR_RUN_RE.search(value):
+        raise ValueError("Mật khẩu không được lặp lại cùng một ký tự quá 3 lần liên tiếp.")
+
+    if value.strip().lower() in _COMMON_WEAK_PASSWORDS:
+        raise ValueError("Mật khẩu quá phổ biến và dễ đoán. Vui lòng chọn mật khẩu an toàn hơn.")
+
+    return value
+
+
+def validate_password_against_identifier(password: str, identifier: str | None) -> None:
+    """Reject passwords containing the user's email local-part (when >= 4 characters)."""
+    cleaned = str(identifier or "").strip().lower()
+    if not cleaned:
+        return
+    local = cleaned.split("@", 1)[0]
+    if len(local) >= 4 and local in password.lower():
+        raise ValueError("Mật khẩu không được chứa tên email đăng nhập của bạn.")
 
 
 _NON_EMPTY_FIELD_LABELS: dict[str, str] = {
@@ -276,10 +353,13 @@ class RegisterRequest(BaseModel):
 
     @field_validator("password")
     @classmethod
-    def validate_password_bytes(cls, value: str) -> str:
-        if len(value.encode("utf-8")) > 72:
-            raise ValueError("Mật khẩu tối đa 72 ký tự.")
-        return value
+    def validate_password_strength(cls, value: str) -> str:
+        return validate_strong_password(value)
+
+    @model_validator(mode="after")
+    def validate_password_not_email(self) -> "RegisterRequest":
+        validate_password_against_identifier(self.password, self.identifier)
+        return self
 
     @field_validator("store_name")
     @classmethod
@@ -485,10 +565,8 @@ class AdminResetPasswordRequest(BaseModel):
 
     @field_validator("new_password")
     @classmethod
-    def validate_password_bytes(cls, value: str) -> str:
-        if len(value.encode("utf-8")) > 72:
-            raise ValueError("Mật khẩu tối đa 72 ký tự.")
-        return value
+    def validate_password_strength(cls, value: str) -> str:
+        return validate_strong_password(value)
 
 
 class AdminResetPasswordResponse(BaseModel):
@@ -1696,8 +1774,8 @@ class ResetPasswordRequest(BaseModel):
 
     @field_validator("new_password")
     @classmethod
-    def validate_password_bytes(cls, value: str) -> str:
-        return _validate_password_utf8_bytes(value)
+    def validate_password_strength(cls, value: str) -> str:
+        return validate_strong_password(value)
 
 
 class ResetPasswordResponse(BaseModel):
@@ -1756,8 +1834,8 @@ class ChangePasswordRequest(BaseModel):
 
     @field_validator("new_password")
     @classmethod
-    def validate_password_bytes(cls, value: str) -> str:
-        return _validate_password_utf8_bytes(value)
+    def validate_password_strength(cls, value: str) -> str:
+        return validate_strong_password(value)
 
 
 class ChangePasswordResponse(BaseModel):
@@ -2144,10 +2222,13 @@ class AdminCreateUserRequest(BaseModel):
 
     @field_validator("password")
     @classmethod
-    def validate_password_bytes(cls, value: str) -> str:
-        if len(value.encode("utf-8")) > 72:
-            raise ValueError("Mật khẩu tối đa 72 ký tự.")
-        return value
+    def validate_password_strength(cls, value: str) -> str:
+        return validate_strong_password(value)
+
+    @model_validator(mode="after")
+    def validate_password_not_email(self) -> "AdminCreateUserRequest":
+        validate_password_against_identifier(self.password, self.identifier)
+        return self
 
 
 class AdminUpdateUserRequest(BaseModel):

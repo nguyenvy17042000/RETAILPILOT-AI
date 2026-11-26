@@ -84,6 +84,7 @@ from api.schemas import (
     UserSessionOut,
     UserSessionsResponse,
     VerifyEmailRequest,
+    validate_password_against_identifier,
 )
 from api.services.account_security import (
     create_user_session,
@@ -1345,6 +1346,20 @@ def reset_password(
             detail="Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn. Vui lòng yêu cầu liên kết mới.",
         )
 
+    try:
+        validate_password_against_identifier(payload.new_password, user.identifier)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
+
+    if verify_password(payload.new_password, user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Mật khẩu mới phải khác mật khẩu hiện tại.",
+        )
+
     matched_token.used_at = now
     db.add(matched_token)
     db.execute(
@@ -1444,6 +1459,13 @@ def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Mật khẩu mới phải khác mật khẩu hiện tại.",
         )
+    try:
+        validate_password_against_identifier(payload.new_password, user.identifier)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(exc),
+        ) from exc
 
     now = utcnow()
     current_sid = _get_current_session_id(request)

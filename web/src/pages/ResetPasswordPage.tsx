@@ -11,12 +11,18 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { AlertBanner } from "../components/AlertBanner";
+import { PasswordStrengthChecklist } from "../components/PasswordStrengthChecklist";
 import {
   ApiError,
   apiRequest,
   type ResetPasswordResponse,
   type ResetPasswordValidateResponse,
 } from "../lib/api";
+import {
+  MIN_PASSWORD_LENGTH,
+  PASSWORD_POLICY_HINT,
+  validateNewPassword,
+} from "../lib/passwordPolicy";
 
 type ValidationStatus = "loading" | "valid" | "invalid";
 
@@ -29,10 +35,6 @@ function inputToneClass(hasError: boolean): string {
   return hasError
     ? "border-[#C0362C] bg-[#FEF2F2]/40 text-[#111C16] placeholder:text-[#6E7B73] focus:border-[#C0362C] focus:ring-2 focus:ring-[#C0362C]/15 focus:outline-none"
     : "border-[#E3E7E4] bg-[#FFFFFF] text-[#111C16] placeholder:text-[#6E7B73] hover:border-[#C7D0CA] focus:border-[#0F7B4F] focus:ring-2 focus:ring-[#0F7B4F]/15 focus:outline-none";
-}
-
-function utf8ByteLength(value: string): number {
-  return new TextEncoder().encode(value).length;
 }
 
 export function ResetPasswordPage() {
@@ -128,12 +130,9 @@ export function ResetPasswordPage() {
     setErrorMessage(null);
 
     const nextErrors: FieldErrors = {};
-    if (!newPassword) {
-      nextErrors.newPassword = "Vui lòng nhập mật khẩu mới.";
-    } else if (newPassword.length < 8) {
-      nextErrors.newPassword = "Mật khẩu mới cần có ít nhất 8 ký tự.";
-    } else if (utf8ByteLength(newPassword) > 72) {
-      nextErrors.newPassword = "Mật khẩu tối đa 72 ký tự.";
+    const pwdError = validateNewPassword(newPassword, { fieldLabel: "Mật khẩu mới" });
+    if (pwdError) {
+      nextErrors.newPassword = pwdError;
     }
 
     if (!confirmPassword) {
@@ -262,8 +261,7 @@ export function ResetPasswordPage() {
                     Đặt mật khẩu mới
                   </h1>
                   <p className="text-sm text-[#526058] leading-relaxed">
-                    Tạo mật khẩu mới có ít nhất 8 ký tự. Sau khi cập nhật, toàn bộ phiên đăng nhập
-                    cũ sẽ được đăng xuất để bảo vệ tài khoản.
+                    {PASSWORD_POLICY_HINT}. Sau khi cập nhật, toàn bộ phiên đăng nhập cũ sẽ được đăng xuất để bảo vệ tài khoản.
                   </p>
                 </div>
               </div>
@@ -291,7 +289,7 @@ export function ResetPasswordPage() {
                       name="new_password"
                       type={showNewPassword ? "text" : "password"}
                       autoComplete="new-password"
-                      minLength={8}
+                      minLength={MIN_PASSWORD_LENGTH}
                       required
                       aria-invalid={Boolean(fieldErrors.newPassword)}
                       aria-describedby={
@@ -302,7 +300,7 @@ export function ResetPasswordPage() {
                         setNewPassword(e.target.value);
                         clearFieldError("newPassword");
                       }}
-                      placeholder="Tối thiểu 8 ký tự"
+                      placeholder={PASSWORD_POLICY_HINT}
                       className={`w-full min-h-[44px] pl-3.5 pr-11 rounded-[10px] border text-sm transition-colors duration-150 ${inputToneClass(
                         Boolean(fieldErrors.newPassword)
                       )}`}
@@ -328,6 +326,13 @@ export function ResetPasswordPage() {
                     >
                       {fieldErrors.newPassword}
                     </p>
+                  )}
+                  {(newPassword.length > 0 || confirmPassword.length > 0) && (
+                    <PasswordStrengthChecklist
+                      password={newPassword}
+                      confirmPassword={confirmPassword}
+                      showConfirmCheck
+                    />
                   )}
                 </div>
 

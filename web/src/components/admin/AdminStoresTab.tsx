@@ -16,6 +16,7 @@ import { useMemo, useState, type FormEvent } from "react";
 
 import { ApiError, apiRequest, formatVnd, type PricingResponse } from "../../lib/api";
 import { useNotify } from "../../lib/notifications";
+import { PASSWORD_POLICY_HINT, validateNewPassword } from "../../lib/passwordPolicy";
 import { ConfirmModal } from "../ConfirmModal";
 import { AdminStoreDiagnosticsModal } from "./AdminStoreDiagnosticsModal";
 import { adminFetch } from "./adminApi";
@@ -889,28 +890,51 @@ export function AdminStoresTab({
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
-                        if (tempPassword.length < 8) return;
+                        const pwdErr = validateNewPassword(tempPassword, {
+                          identifier: st.owner_identifier,
+                          fieldLabel: "Mật khẩu tạm mới",
+                        });
+                        if (pwdErr) {
+                          onActionError(pwdErr);
+                          return;
+                        }
                         resetCustomerPasswordMutation.mutate({
                           userId: st.owner_id,
                           newPassword: tempPassword,
                         });
                       }}
-                      className="pt-3 border-t border-[#E3E7E4] flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                      className="pt-3 border-t border-[#E3E7E4] space-y-2"
                     >
-                      <input
-                        type="text"
-                        value={tempPassword}
-                        onChange={(e) => setTempPassword(e.target.value)}
-                        placeholder="Nhập mật khẩu tạm mới (tối thiểu 8 ký tự)"
-                        className="flex-1 min-h-[38px] px-3 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] text-sm"
-                      />
-                      <button
-                        type="submit"
-                        disabled={resetCustomerPasswordMutation.isPending || tempPassword.length < 8}
-                        className="min-h-[38px] px-4 rounded-[8px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-50 text-[#FFFFFF] text-xs font-medium cursor-pointer"
-                      >
-                        Lưu mật khẩu tạm
-                      </button>
+                      <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                        <input
+                          type="text"
+                          value={tempPassword}
+                          onChange={(e) => setTempPassword(e.target.value)}
+                          placeholder={PASSWORD_POLICY_HINT}
+                          className="flex-1 min-h-[38px] px-3 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] text-sm"
+                        />
+                        <button
+                          type="submit"
+                          disabled={
+                            resetCustomerPasswordMutation.isPending ||
+                            Boolean(validateNewPassword(tempPassword, { identifier: st.owner_identifier }))
+                          }
+                          className="min-h-[38px] px-4 rounded-[8px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-50 text-[#FFFFFF] text-xs font-medium cursor-pointer"
+                        >
+                          Lưu mật khẩu tạm
+                        </button>
+                      </div>
+                      {tempPassword.length > 0 && (
+                        (() => {
+                          const inlineErr = validateNewPassword(tempPassword, {
+                            identifier: st.owner_identifier,
+                            fieldLabel: "Mật khẩu tạm mới",
+                          });
+                          return inlineErr ? (
+                            <p className="text-xs text-[#C0362C]">{inlineErr}</p>
+                          ) : null;
+                        })()
+                      )}
                     </form>
                   )}
                 </article>
