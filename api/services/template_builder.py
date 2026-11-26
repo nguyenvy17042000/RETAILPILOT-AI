@@ -10,6 +10,8 @@ import openpyxl
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
+from src.spreadsheet_security import sanitize_spreadsheet_cell
+
 _VN_TZ = timezone(timedelta(hours=7))
 
 _HEADER_FILL = PatternFill(start_color="0F7B4F", end_color="0F7B4F", fill_type="solid")
@@ -160,6 +162,10 @@ def _vn_today():
     return datetime.now(_VN_TZ).date()
 
 
+def _sanitize_row(values: list[object]) -> list[object]:
+    return [sanitize_spreadsheet_cell(val, preserve_numbers=True) for val in values]
+
+
 def _style_worksheet(ws, *, numeric_cols: set[int]) -> None:
     ws.freeze_panes = "A2"
     ws.row_dimensions[1].height = 26
@@ -261,17 +267,19 @@ def build_sales_template_bytes() -> bytes:
 
     for idx, (sale_date, item, qty) in enumerate(rows_with_dates, start=1):
         ws.append(
-            [
-                sale_date,
-                f"HD{idx:03d}",
-                item.sku,
-                item.product_name,
-                item.unit,
-                qty,
-                item.sell_price,
-                qty * item.sell_price,
-                item.cost_price,
-            ]
+            _sanitize_row(
+                [
+                    sale_date,
+                    f"HD{idx:03d}",
+                    item.sku,
+                    item.product_name,
+                    item.unit,
+                    qty,
+                    item.sell_price,
+                    qty * item.sell_price,
+                    item.cost_price,
+                ]
+            )
         )
 
     _style_worksheet(ws, numeric_cols={6, 7, 8, 9})
@@ -304,14 +312,16 @@ def build_stock_template_bytes() -> bytes:
 
     for item in _SAMPLE_SKUS:
         ws.append(
-            [
-                item.sku,
-                item.product_name,
-                item.stock_qty,
-                item.unit,
-                today_iso,
-                _BRANCH_DEFAULT,
-            ]
+            _sanitize_row(
+                [
+                    item.sku,
+                    item.product_name,
+                    item.stock_qty,
+                    item.unit,
+                    today_iso,
+                    _BRANCH_DEFAULT,
+                ]
+            )
         )
 
     _style_worksheet(ws, numeric_cols={3})
@@ -339,15 +349,17 @@ def build_terms_template_bytes() -> bytes:
 
     for item in _SAMPLE_SKUS:
         ws.append(
-            [
-                item.sku,
-                item.unit,
-                item.cost_price,
-                item.pack_size,
-                item.moq,
-                item.supplier,
-                item.lead_days,
-            ]
+            _sanitize_row(
+                [
+                    item.sku,
+                    item.unit,
+                    item.cost_price,
+                    item.pack_size,
+                    item.moq,
+                    item.supplier,
+                    item.lead_days,
+                ]
+            )
         )
 
     _style_worksheet(ws, numeric_cols={3, 4, 5, 7})

@@ -2324,8 +2324,8 @@ export function OrdersPage() {
       {/* Empty Dataset / Initial Loading / Expired 402 / Generic Error */}
       {!hasDataset ? (
         <NoDatasetCard
-          title="Kết nối KiotViet để tự động lập đơn nhập hàng"
-          description="Liên kết trực tiếp gian hàng KiotViet để RetailPilot AI tính lượng cần nhập, chia phiếu theo nhà cung cấp và tạo phiếu tạm hoặc xuất Excel nhập KiotViet."
+          title="Thêm dữ liệu cửa hàng để tự động lập đơn nhập hàng"
+          description="Kết nối KiotViet tự động hoặc tải tệp từ Sapo, MISA, Sổ Bán Hàng, Excel để tính lượng cần nhập và chia phiếu theo nhà cung cấp."
         />
       ) : optimizeQuery.isLoading && !plan ? (
         <OrdersSkeleton />

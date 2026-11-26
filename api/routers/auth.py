@@ -53,6 +53,7 @@ from api.models import (
 )
 from api.schemas import (
     DEFAULT_STORE_NAME,
+    ActiveDatasetSummaryOut,
     AuthMeResponse,
     AuthResponse,
     ChangeEmailConfirmRequest,
@@ -170,7 +171,34 @@ def _serialize_store_out(db: Session, store: Store) -> StoreOut:
         last_synced_at=as_utc(conn.last_synced_at) if conn is not None else None,
         last_sync_status=conn.last_sync_status if conn is not None else None,
     )
-    return StoreOut.model_validate(store).model_copy(update={"pos_sync_summary": summary})
+    active_ds_summary: ActiveDatasetSummaryOut | None = None
+    if store.active_upload_id is not None and not bool(store.is_demo_mode):
+        active_upload = db.scalar(
+            select(DatasetUpload).where(
+                DatasetUpload.id == store.active_upload_id,
+                DatasetUpload.store_id == store.id,
+            )
+        )
+        if active_upload is not None and not bool(active_upload.is_demo):
+            active_ds_summary = ActiveDatasetSummaryOut(
+                upload_id=active_upload.id,
+                pos_source=active_upload.pos_source,
+                import_mode=active_upload.import_mode,
+                update_scope=active_upload.update_scope,
+                branch=active_upload.branch,
+                stock_date=active_upload.stock_date,
+                sales_coverage_start=active_upload.sales_coverage_start,
+                sales_coverage_end=active_upload.sales_coverage_end,
+                coverage_status=active_upload.coverage_status,
+                readiness_status=active_upload.readiness_status,
+                created_at=as_utc(active_upload.created_at) or utcnow(),
+            )
+    return StoreOut.model_validate(store).model_copy(
+        update={
+            "pos_sync_summary": summary,
+            "active_dataset_summary": active_ds_summary,
+        }
+    )
 
 
 def _load_store_and_subscription(db: Session, user: User) -> tuple[Store, Subscription]:

@@ -3,6 +3,7 @@ import {
   AlertCircle,
   AlertTriangle,
   Archive,
+  ArrowLeft,
   ArrowRight,
   Building2,
   Calendar,
@@ -24,17 +25,23 @@ import { Link } from "react-router-dom";
 
 import {
   ApiError,
+  commitDatasetPreview,
   downloadDatasetTemplate,
   downloadDatasetTemplateBundle,
+  downloadPreviewReport,
   formatPosSourceLabel,
   inspectDatasetHeaders,
-  uploadDatasetFiles,
+  previewDatasetImport,
+  type DatasetImportMode,
   type DatasetTemplateKind,
+  type DatasetUpdateScope,
   type DatasetUploadActionOut,
   type HeaderInspectOut,
+  type ImportPreviewOut,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useNotify } from "../lib/notifications";
+import { ImportReviewStep } from "./ImportReviewStep";
 
 const CORE_INVALIDATE_KEYS: readonly string[][] = [
   ["dashboard-summary"],
@@ -43,17 +50,45 @@ const CORE_INVALIDATE_KEYS: readonly string[][] = [
   ["orders-optimize"],
   ["orders-list"],
   ["uploads-list"],
+  ["dataset-history"],
   ["pos-sync-config"],
   ["store-onboarding"],
 ];
 
 const POS_SOURCE_OPTIONS: readonly { value: string; label: string }[] = [
-  { value: "excel", label: "File Excel / CSV tự ghi (hoặc theo file mẫu)" },
-  { value: "sapo", label: "Sapo (file xuất Excel / CSV)" },
-  { value: "misa", label: "MISA eShop (file xuất Excel / CSV)" },
-  { value: "sobanhang", label: "Sổ Bán Hàng / POS khác" },
+  { value: "kiotviet", label: "KiotViet" },
+  { value: "sapo", label: "Sapo" },
+  { value: "misa", label: "MISA eShop" },
+  { value: "sobanhang", label: "Sổ Bán Hàng" },
   { value: "ipos", label: "iPOS" },
-  { value: "kiotviet", label: "File xuất từ KiotViet" },
+  { value: "excel", label: "Excel / Phần mềm khác" },
+];
+
+const UPDATE_SCOPE_OPTIONS: readonly {
+  value: DatasetUpdateScope;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    value: "all",
+    label: "Trọn bộ (Hóa đơn + Tồn kho)",
+    hint: "Tải hóa đơn bán hàng & tồn kho hiện tại",
+  },
+  {
+    value: "stock_only",
+    label: "Chỉ cập nhật tồn kho hôm nay",
+    hint: "Giữ nguyên lịch sử bán hàng đã có",
+  },
+  {
+    value: "sales_only",
+    label: "Chỉ thêm hóa đơn mới",
+    hint: "Giữ nguyên tồn kho & ngày chốt tồn hiện tại",
+  },
+  {
+    value: "terms_only",
+    label: "Chỉ cập nhật điều kiện nhập",
+    hint: "Cập nhật giá nhập, quy cách, MOQ & nhà cung cấp",
+  },
 ];
 
 interface TemplateColumnDef {
@@ -156,57 +191,70 @@ function formatFileSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function formatIssueItem(issue: unknown): string {
-  if (typeof issue === "string") {
-    return issue;
+function generateIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
   }
-  if (issue && typeof issue === "object") {
-    const rec = issue as Record<string, unknown>;
-    const preferred = [
-      rec["Lỗi"],
-      rec["Vấn đề"],
-      rec["detail"],
-      rec["message"],
-      rec["reason"],
-    ].find((v) => typeof v === "string" && v.trim());
-    const sku = rec["Mã hàng"] || rec["sku"];
-    const rowNum = rec["Dòng"] || rec["row"];
-    const prefixParts = [
-      sku ? `Mã ${String(sku)}` : null,
-      rowNum ? `Dòng ${String(rowNum)}` : null,
-    ].filter(Boolean);
-    if (typeof preferred === "string") {
-      return prefixParts.length > 0 ? `${prefixParts.join(" · ")}: ${preferred}` : preferred;
-    }
-    return Object.entries(rec)
-      .filter(([, v]) => v !== null && v !== undefined && String(v).trim() !== "")
-      .map(([k, v]) => `${k}: ${String(v)}`)
-      .join(" · ");
+  return `imp-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function normalizeSourceFamily(source: string | null | undefined): string {
+  const s = (source || "").trim().toLowerCase();
+  if (!s || s === "standard" || s === "other" || s === "excel") {
+    return "excel";
   }
-  return String(issue);
+  return s;
 }
 
 export interface ExcelDatasetUploadPanelProps {
   compact?: boolean;
+  initialScope?: DatasetUpdateScope;
+  initialSource?: string;
   onUploadSuccess?: (res: DatasetUploadActionOut) => void;
 }
 
 export function ExcelDatasetUploadPanel({
   compact = false,
+  initialScope = "all",
+  initialSource,
   onUploadSuccess,
 }: ExcelDatasetUploadPanelProps) {
-  const { subscription, isPendingActivation, refreshMe } = useAuth();
+  const { store, subscription, isPendingActivation, refreshMe } = useAuth();
   const notify = useNotify();
   const queryClient = useQueryClient();
   const idPrefix = useId();
 
+  const hasRealDataset = Boolean(store?.active_upload_id) && !store?.is_demo_mode;
+  const activeSource = store?.active_dataset_summary?.pos_source || store?.pos_source || "";
+
+  const [wizardStep, setWizardStep] = useState<1 | 2 | 3>(1);
+
+  const [posSource, setPosSource] = useState<string>(() => {
+    if (initialSource?.trim()) {
+      return initialSource.trim().toLowerCase();
+    }
+    if (hasRealDataset && activeSource) {
+      return normalizeSourceFamily(activeSource);
+    }
+    return "excel";
+  });
+  const [updateScope, setUpdateScope] = useState<DatasetUpdateScope>(
+    hasRealDataset ? initialScope : "all"
+  );
+  const [importMode, setImportMode] = useState<DatasetImportMode>("merge_history");
+  const [confirmSourceSwitch, setConfirmSourceSwitch] = useState(false);
+  const [confirmBranchSwitch, setConfirmBranchSwitch] = useState(false);
+
+  const [templatesOpen, setTemplatesOpen] = useState<boolean>(!compact && !hasRealDataset);
   const [previewKind, setPreviewKind] = useState<DatasetTemplateKind>("sales");
   const [previewExpanded, setPreviewExpanded] = useState<boolean>(!compact);
   const [downloadingKey, setDownloadingKey] = useState<string | null>(null);
 
-  const [posSource, setPosSource] = useState<string>("excel");
-  const [branch, setBranch] = useState<string>("");
+  const [branch, setBranch] = useState<string>(store?.active_dataset_summary?.branch || "");
   const [stockDate, setStockDate] = useState<string>("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [salesCoverageStart, setSalesCoverageStart] = useState<string>("");
+  const [salesCoverageEnd, setSalesCoverageEnd] = useState<string>("");
 
   const [files, setFiles] = useState<Record<DatasetTemplateKind, File | null>>({
     sales: null,
@@ -243,9 +291,15 @@ export function ExcelDatasetUploadPanel({
     terms: false,
   });
 
-  const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [uploadResult, setUploadResult] = useState<DatasetUploadActionOut | null>(null);
+  const [previewBusy, setPreviewBusy] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previewResult, setPreviewResult] = useState<ImportPreviewOut | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState<string>("");
+
+  const [committing, setCommitting] = useState(false);
+  const [commitError, setCommitError] = useState<{ message: string; status?: number } | null>(null);
+  const [downloadingReport, setDownloadingReport] = useState(false);
+  const [committedResult, setCommittedResult] = useState<DatasetUploadActionOut | null>(null);
   const [postUploadTrialState, setPostUploadTrialState] = useState<
     "none" | "activated" | "already_claimed"
   >("none");
@@ -255,6 +309,12 @@ export function ExcelDatasetUploadPanel({
     stock: 0,
     terms: 0,
   });
+
+  useEffect(() => {
+    if (hasRealDataset && initialScope !== "all") {
+      setUpdateScope(initialScope);
+    }
+  }, [hasRealDataset, initialScope]);
 
   const sampleDates = useMemo(() => {
     const d26 = isoDateDaysAgo(26);
@@ -272,6 +332,28 @@ export function ExcelDatasetUploadPanel({
     sampleDates.d1,
     sampleDates.todayIso
   );
+
+  const isSourceSwitching =
+    hasRealDataset &&
+    (updateScope === "all" || updateScope === "sales_only") &&
+    normalizeSourceFamily(posSource) !== normalizeSourceFamily(activeSource);
+
+  const visibleSpecs = useMemo(() => {
+    if (updateScope === "stock_only") {
+      return TEMPLATE_SPECS.filter((s) => s.kind === "stock");
+    }
+    if (updateScope === "sales_only") {
+      return TEMPLATE_SPECS.filter((s) => s.kind === "sales");
+    }
+    if (updateScope === "terms_only") {
+      return TEMPLATE_SPECS.filter((s) => s.kind === "terms").map((s) => ({
+        ...s,
+        required: true,
+        requirementLabel: "Bắt buộc",
+      }));
+    }
+    return [...TEMPLATE_SPECS];
+  }, [updateScope]);
 
   const runInspectForKind = async (
     kind: DatasetTemplateKind,
@@ -371,8 +453,10 @@ export function ExcelDatasetUploadPanel({
     if (!picked) {
       return;
     }
-    setUploadError(null);
-    setUploadResult(null);
+    setPreviewError(null);
+    setPreviewResult(null);
+    setCommittedResult(null);
+    setCommitError(null);
     setFiles((prev) => ({ ...prev, [kind]: picked }));
     void runInspectForKind(kind, picked, posSource);
   };
@@ -385,8 +469,9 @@ export function ExcelDatasetUploadPanel({
     setInspectErrors((prev) => ({ ...prev, [kind]: null }));
     setManualMappings((prev) => ({ ...prev, [kind]: {} }));
     setMappingOpen((prev) => ({ ...prev, [kind]: false }));
-    setUploadError(null);
-    setUploadResult(null);
+    setPreviewError(null);
+    setPreviewResult(null);
+    setCommittedResult(null);
   };
 
   const handleMappingChange = (kind: DatasetTemplateKind, targetField: string, columnName: string) => {
@@ -411,584 +496,914 @@ export function ExcelDatasetUploadPanel({
     return reqTargets.filter((target) => !mapForKind[target]);
   };
 
-  const hasAnyInspecting = inspecting.sales || inspecting.stock || inspecting.terms;
-  const hasAnyInspectError = Boolean(inspectErrors.sales || inspectErrors.stock || inspectErrors.terms);
-  const unresolvedSales = unresolvedRequiredFieldsFor("sales");
-  const unresolvedStock = unresolvedRequiredFieldsFor("stock");
-  const unresolvedTerms = unresolvedRequiredFieldsFor("terms");
-  const hasUnresolvedMappings =
-    unresolvedSales.length > 0 || unresolvedStock.length > 0 || unresolvedTerms.length > 0;
+  const hasRequiredFiles = useMemo(() => {
+    if (updateScope === "sales_only") {
+      return Boolean(files.sales);
+    }
+    if (updateScope === "stock_only") {
+      return Boolean(files.stock);
+    }
+    if (updateScope === "terms_only") {
+      return Boolean(files.terms);
+    }
+    return Boolean(files.sales && files.stock);
+  }, [files.sales, files.stock, files.terms, updateScope]);
 
-  const canSubmit =
-    Boolean(files.sales && files.stock) &&
+  const activeKinds = visibleSpecs.map((s) => s.kind);
+  const hasAnyInspecting = activeKinds.some((k) => inspecting[k]);
+  const hasAnyInspectError = activeKinds.some((k) => Boolean(inspectErrors[k]));
+  const hasUnresolvedMappings = activeKinds.some((k) => unresolvedRequiredFieldsFor(k).length > 0);
+
+  const canRunPreview =
+    hasRequiredFiles &&
     !hasAnyInspecting &&
     !hasAnyInspectError &&
     !hasUnresolvedMappings &&
-    !uploading;
+    !previewBusy;
 
-  const handleUploadSubmit = async () => {
-    if (!files.sales || !files.stock || !canSubmit) {
+  const handleRunPreview = async () => {
+    if (!canRunPreview) {
       return;
     }
-    setUploading(true);
-    setUploadError(null);
-    setUploadResult(null);
-    setPostUploadTrialState("none");
-
-    const wasPendingBefore =
-      isPendingActivation || subscription?.status === "pending_activation";
+    setPreviewBusy(true);
+    setPreviewError(null);
+    setCommitError(null);
 
     const columnMappings: Record<string, Record<string, string>> = {};
-    (["sales", "stock", "terms"] as const).forEach((kind) => {
+    activeKinds.forEach((kind) => {
       if (files[kind] && Object.keys(manualMappings[kind]).length > 0) {
         columnMappings[kind] = manualMappings[kind];
       }
     });
 
     try {
-      const res = await uploadDatasetFiles({
-        salesFile: files.sales,
-        stockFile: files.stock,
-        termsFile: files.terms,
+      const preview = await previewDatasetImport({
+        salesFile: updateScope === "all" || updateScope === "sales_only" ? files.sales : null,
+        stockFile: updateScope === "all" || updateScope === "stock_only" ? files.stock : null,
+        termsFile: updateScope === "all" || updateScope === "terms_only" ? files.terms : null,
         posSource,
         branch,
-        stockDate,
+        stockDate: updateScope === "all" || updateScope === "stock_only" ? stockDate : "",
+        salesCoverageStart,
+        salesCoverageEnd,
         columnMappings: Object.keys(columnMappings).length > 0 ? columnMappings : undefined,
+        importMode:
+          updateScope === "all" || updateScope === "sales_only" ? importMode : "merge_history",
+        updateScope,
+        confirmBranchSwitch,
+        confirmSourceSwitch,
       });
 
-      setUploadResult(res);
+      setPreviewResult(preview);
+      setIdempotencyKey(generateIdempotencyKey());
+      setCommittedResult(null);
+      setWizardStep(3);
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.detail
+          : "Chưa thể kiểm tra bộ tệp lúc này. Vui lòng kiểm tra lại định dạng và thử lại.";
+      setPreviewError(message);
+      notify.error("Không thể kiểm tra tệp dữ liệu", message, {
+        dedupeKey: "dataset-preview-error",
+      });
+    } finally {
+      setPreviewBusy(false);
+    }
+  };
+
+  const handleCommitPreview = async () => {
+    if (!previewResult || committing) {
+      return;
+    }
+    setCommitting(true);
+    setCommitError(null);
+    setPostUploadTrialState("none");
+
+    const wasPendingBefore =
+      isPendingActivation || subscription?.status === "pending_activation";
+
+    try {
+      const res = await commitDatasetPreview(
+        previewResult.preview_id,
+        {
+          expected_dataset_version: previewResult.base_dataset_version,
+          expected_bundle_sha256: previewResult.bundle_sha256,
+          idempotency_key: idempotencyKey || undefined,
+        },
+        idempotencyKey || undefined
+      );
+
+      setCommittedResult(res);
       const refreshedMe = await refreshMe();
       await Promise.all(
         CORE_INVALIDATE_KEYS.map((queryKey) => queryClient.invalidateQueries({ queryKey }))
       );
 
-      if (res.status === "ready") {
-        const nextStatus = refreshedMe?.subscription?.status;
-        if (wasPendingBefore && nextStatus === "trialing") {
-          setPostUploadTrialState("activated");
-        } else if (nextStatus === "expired") {
-          setPostUploadTrialState("already_claimed");
-        }
-        notify.success(
-          "Phân tích dữ liệu hoàn tất",
-          `Đã phân tích thành công ${res.ready_skus_count} mặt hàng từ ${formatPosSourceLabel(posSource, false)}.`,
-          { dedupeKey: "excel-upload-success" }
-        );
-        onUploadSuccess?.(res);
-      } else {
-        notify.warning(
-          "Dữ liệu cần kiểm tra thêm",
-          "Tệp đã được đọc nhưng có sai lệch cần đối chiếu giữa hóa đơn bán và tồn kho.",
-          { dedupeKey: "excel-upload-needs-fix" }
-        );
+      const nextStatus = refreshedMe?.subscription?.status;
+      if (wasPendingBefore && nextStatus === "trialing") {
+        setPostUploadTrialState("activated");
+      } else if (nextStatus === "expired") {
+        setPostUploadTrialState("already_claimed");
       }
+      notify.success(
+        "Cập nhật dữ liệu thành công",
+        `Đã kích hoạt phân tích cho ${res.ready_skus_count} mặt hàng từ ${formatPosSourceLabel(res.pos_source, false)}.`,
+        { dedupeKey: "dataset-commit-success" }
+      );
+      onUploadSuccess?.(res);
     } catch (err) {
+      const apiStatus = err instanceof ApiError ? err.status : undefined;
       const message =
         err instanceof ApiError
           ? err.detail
-          : "Chưa thể tải tệp lên lúc này. Vui lòng kiểm tra lại định dạng và thử lại.";
-      setUploadError(message);
-      notify.error("Không thể tải tệp dữ liệu", message, {
-        dedupeKey: "excel-upload-error",
+          : "Chưa thể xác nhận cập nhật dữ liệu lúc này. Vui lòng thử lại.";
+      setCommitError({ message, status: apiStatus });
+      notify.error("Chưa xác nhận cập nhật", message, {
+        dedupeKey: "dataset-commit-error",
       });
     } finally {
-      setUploading(false);
+      setCommitting(false);
     }
   };
 
+  const handleDownloadPreviewReport = async () => {
+    if (!previewResult || downloadingReport) {
+      return;
+    }
+    setDownloadingReport(true);
+    try {
+      await downloadPreviewReport(previewResult.preview_id);
+      notify.success("Đã tải báo cáo kiểm tra", "File báo cáo chi tiết (.xlsx) đã tải về máy.", {
+        dedupeKey: "preview-report-dl",
+      });
+    } catch (err) {
+      const message =
+        err instanceof ApiError ? err.detail : "Không tải được báo cáo kiểm tra lúc này.";
+      notify.error("Lỗi tải báo cáo", message, { dedupeKey: "preview-report-err" });
+    } finally {
+      setDownloadingReport(false);
+    }
+  };
+
+  const handleResetWizard = () => {
+    setFiles({ sales: null, stock: null, terms: null });
+    setInspectResults({ sales: null, stock: null, terms: null });
+    setInspectErrors({ sales: null, stock: null, terms: null });
+    setManualMappings({ sales: {}, stock: {}, terms: {} });
+    setMappingOpen({ sales: false, stock: false, terms: false });
+    setPreviewResult(null);
+    setPreviewError(null);
+    setCommitError(null);
+    setCommittedResult(null);
+    setWizardStep(1);
+  };
+
+  const wizardSteps = [
+    { id: 1 as const, label: "Nguồn dữ liệu" },
+    { id: 2 as const, label: "Tải tệp lên" },
+    { id: 3 as const, label: "Kiểm tra & xác nhận" },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* STEP 1: Sample Templates + Interactive Preview */}
-      <section aria-label="Tải file mẫu chuẩn" className="space-y-3.5">
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="space-y-0.5 min-w-0">
-            <h2 className="text-sm sm:text-[15px] font-semibold text-[#111C16]">
-              Bước 1 · Xem &amp; tải bộ file mẫu chuẩn
-            </h2>
-            <p className="text-xs text-[#526058] leading-relaxed">
-              Điền dữ liệu vào 3 file mẫu dưới đây, hoặc tải thẳng file xuất Excel / CSV từ Sapo,
-              MISA eShop, Sổ Bán Hàng, iPOS hay KiotViet.
-            </p>
-          </div>
-          <button
-            type="button"
-            disabled={downloadingKey !== null}
-            onClick={() => void handleDownloadBundle()}
-            className="min-h-[38px] px-3.5 rounded-[9px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] disabled:opacity-60 text-[#0F7B4F] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-          >
-            {downloadingKey === "bundle" ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
-            ) : (
-              <Archive className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
-            )}
-            <span>Tải trọn bộ 3 file mẫu (.zip)</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {TEMPLATE_SPECS.map((spec) => {
-            const isPreviewActive = previewExpanded && previewKind === spec.kind;
+      {/* 3-Step Import Wizard Header */}
+      <nav aria-label="Quy trình thêm dữ liệu 3 bước">
+        <ol className="grid grid-cols-3 gap-2">
+          {wizardSteps.map((st) => {
+            const isActive = wizardStep === st.id;
+            const isDone =
+              wizardStep > st.id || (st.id === 3 && Boolean(committedResult));
+            const canClickStep =
+              (st.id === 1 && !committedResult) ||
+              (st.id === 2 && wizardStep >= 2 && !committedResult);
             return (
-              <div
-                key={spec.kind}
-                className={`rounded-[12px] border p-3.5 flex flex-col justify-between gap-3 transition-colors ${
-                  isPreviewActive
-                    ? "border-[#0F7B4F] bg-[#F5FAF7]"
-                    : "border-[#E3E7E4] bg-[#F6F7F6]/70"
-                }`}
-              >
-                <div className="space-y-1.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="text-[13px] font-semibold text-[#111C16] flex items-start gap-1.5 leading-snug">
-                      <FileSpreadsheet
-                        className="w-4 h-4 text-[#0F7B4F] shrink-0 mt-0.5"
-                        strokeWidth={1.6}
-                        aria-hidden="true"
-                      />
-                      <span>{spec.title}</span>
-                    </span>
-                    <span
-                      className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold shrink-0 whitespace-nowrap ${
-                        spec.required
-                          ? "bg-[#EBF4EF] text-[#0F7B4F] border border-[#C6DFD2]"
-                          : "bg-[#FFFFFF] text-[#526058] border border-[#E3E7E4]"
-                      }`}
-                    >
-                      {spec.requirementLabel}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#526058] leading-relaxed">{spec.description}</p>
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={downloadingKey !== null}
-                    onClick={() => void handleDownloadSingleTemplate(spec.kind, spec.title)}
-                    aria-label={`Tải mẫu ${spec.title}`}
-                    className="flex-1 min-h-[34px] px-2 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F1F3F1] disabled:opacity-60 text-[#111C16] text-xs font-semibold inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    {downloadingKey === spec.kind ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5 text-[#0F7B4F] shrink-0" strokeWidth={1.7} aria-hidden="true" />
-                    )}
-                    <span>Tải mẫu .xlsx</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPreviewKind(spec.kind);
-                      setPreviewExpanded(true);
-                    }}
-                    aria-label={`Xem cột mẫu ${spec.title}`}
-                    className={`min-h-[34px] px-2.5 rounded-[8px] border text-xs font-medium inline-flex items-center justify-center gap-1 whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
-                      isPreviewActive
-                        ? "border-[#0F7B4F] bg-[#0F7B4F] text-[#FFFFFF]"
-                        : "border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F1F3F1] text-[#526058]"
+              <li key={st.id} aria-current={isActive ? "step" : undefined}>
+                <button
+                  type="button"
+                  disabled={!canClickStep && !isActive}
+                  onClick={() => {
+                    if (st.id === 1 && !committedResult) {
+                      setWizardStep(1);
+                    } else if (st.id === 2 && !committedResult) {
+                      setWizardStep(2);
+                    }
+                  }}
+                  className={`w-full rounded-[10px] border px-3 py-2.5 flex items-center gap-2 text-xs font-medium transition-colors text-left ${
+                    isDone
+                      ? "bg-[#EBF4EF] border-[#C6DFD2] text-[#0F7B4F] cursor-pointer"
+                      : isActive
+                        ? "bg-[#0F7B4F] border-[#0F7B4F] text-[#FFFFFF]"
+                        : "bg-[#F6F7F6] border-[#E3E7E4] text-[#526058]"
+                  } disabled:cursor-default`}
+                >
+                  <span
+                    className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] font-bold tnum shrink-0 ${
+                      isDone
+                        ? "bg-[#0F7B4F] text-[#FFFFFF]"
+                        : isActive
+                          ? "bg-[#FFFFFF] text-[#0F7B4F]"
+                          : "bg-[#E3E7E4] text-[#526058]"
                     }`}
                   >
-                    <Eye className="w-3.5 h-3.5 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                    <span>Xem cột</span>
-                  </button>
-                </div>
-              </div>
+                    {isDone ? (
+                      <Check className="w-3 h-3" strokeWidth={2.5} aria-hidden="true" />
+                    ) : (
+                      st.id
+                    )}
+                  </span>
+                  <span className="truncate">{st.label}</span>
+                </button>
+              </li>
             );
           })}
-        </div>
+        </ol>
+      </nav>
 
-        {/* Interactive Column & Sample Rows Preview */}
-        <div className="rounded-[12px] border border-[#E3E7E4] bg-[#FFFFFF] overflow-hidden">
-          <div className="px-4 py-2.5 bg-[#F6F7F6] border-b border-[#E3E7E4] flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Xem trước cấu trúc các file mẫu">
-              {TEMPLATE_SPECS.map((spec) => {
-                const selected = previewKind === spec.kind;
+      {/* STEP 1: Source & Update Scope */}
+      {wizardStep === 1 && (
+        <section aria-label="Chọn nguồn dữ liệu" className="space-y-5">
+          <div className="space-y-3">
+            <h2 className="text-base sm:text-lg font-bold text-[#111C16]">
+              Bạn lấy dữ liệu từ đâu?
+            </h2>
+
+            <div
+              role="radiogroup"
+              aria-label="Nguồn dữ liệu cửa hàng"
+              className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+            >
+              {POS_SOURCE_OPTIONS.map((opt) => {
+                const selected = posSource === opt.value;
                 return (
                   <button
-                    key={spec.kind}
+                    key={opt.value}
                     type="button"
-                    role="tab"
-                    aria-selected={selected}
+                    role="radio"
+                    aria-checked={selected}
                     onClick={() => {
-                      setPreviewKind(spec.kind);
-                      setPreviewExpanded(true);
+                      setPosSource(opt.value);
+                      setPreviewError(null);
+                      setConfirmSourceSwitch(false);
                     }}
-                    className={`min-h-[30px] px-2.5 rounded-[7px] text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`min-h-[48px] px-4 py-3 rounded-[10px] border text-left flex items-center gap-3 transition-colors cursor-pointer ${
                       selected
-                        ? "bg-[#0F7B4F] text-[#FFFFFF]"
-                        : "bg-[#FFFFFF] border border-[#E3E7E4] text-[#526058] hover:text-[#111C16]"
+                        ? "border-[#0F7B4F] bg-[#EBF4EF]/70 text-[#111C16] font-semibold"
+                        : "border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-[#111C16]"
                     }`}
                   >
-                    {spec.title}
+                    <span
+                      className={`w-4 h-4 rounded-full border inline-flex items-center justify-center shrink-0 ${
+                        selected ? "border-[#0F7B4F]" : "border-[#B7C4BC]"
+                      }`}
+                    >
+                      {selected && <span className="w-2 h-2 rounded-full bg-[#0F7B4F]" />}
+                    </span>
+                    <span className="text-sm">{opt.label}</span>
                   </button>
                 );
               })}
             </div>
 
+            <p className="text-xs text-[#526058]">
+              Bạn có thể sử dụng file đã xuất từ phần mềm bán hàng mà không cần nhập lại toàn bộ dữ
+              liệu.
+            </p>
+          </div>
+
+          {hasRealDataset && (
+            <div className="rounded-[12px] border border-[#E3E7E4] bg-[#F6F7F6]/60 p-4 space-y-4">
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-[#111C16]">
+                  Bạn muốn cập nhật phần nào?
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {UPDATE_SCOPE_OPTIONS.map((opt) => {
+                    const active = updateScope === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setUpdateScope(opt.value);
+                          setPreviewResult(null);
+                          setPreviewError(null);
+                        }}
+                        className={`rounded-[9px] border px-3 py-2.5 text-left transition-colors cursor-pointer ${
+                          active
+                            ? "border-[#0F7B4F] bg-[#FFFFFF] ring-1 ring-[#0F7B4F]/20"
+                            : "border-[#E3E7E4] bg-[#FFFFFF]/70 hover:bg-[#FFFFFF]"
+                        }`}
+                      >
+                        <p className="text-xs font-semibold text-[#111C16]">{opt.label}</p>
+                        <p className="text-[11px] text-[#526058] mt-0.5">{opt.hint}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(updateScope === "all" || updateScope === "sales_only") && (
+                <div className="space-y-2 pt-2 border-t border-[#E3E7E4]">
+                  <p className="text-xs font-semibold text-[#111C16]">
+                    Xử lý lịch sử hóa đơn cũ
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      aria-pressed={importMode === "merge_history"}
+                      onClick={() => setImportMode("merge_history")}
+                      className={`rounded-[9px] border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                        importMode === "merge_history"
+                          ? "border-[#0F7B4F] bg-[#FFFFFF] font-semibold text-[#0F7B4F]"
+                          : "border-[#E3E7E4] bg-[#FFFFFF]/70 text-[#526058]"
+                      }`}
+                    >
+                      Gộp vào lịch sử hiện tại (Khuyên dùng)
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={importMode === "replace_all"}
+                      onClick={() => setImportMode("replace_all")}
+                      className={`rounded-[9px] border px-3 py-2 text-left text-xs transition-colors cursor-pointer ${
+                        importMode === "replace_all"
+                          ? "border-[#0F7B4F] bg-[#FFFFFF] font-semibold text-[#0F7B4F]"
+                          : "border-[#E3E7E4] bg-[#FFFFFF]/70 text-[#526058]"
+                      }`}
+                    >
+                      Thay thế toàn bộ lịch sử cũ
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {isSourceSwitching && (
+                <label className="flex items-start gap-2.5 rounded-[9px] border border-[#EFE0C4] bg-[#FFFBF2] px-3 py-2.5 text-xs text-[#7C3F0E] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={confirmSourceSwitch}
+                    onChange={(e) => setConfirmSourceSwitch(e.target.checked)}
+                    className="mt-0.5 rounded border-[#D1D8D4] text-[#0F7B4F] focus:ring-[#0F7B4F]"
+                  />
+                  <span>
+                    Tôi xác nhận chuyển nguồn dữ liệu cửa hàng sang{" "}
+                    <strong>{formatPosSourceLabel(posSource, false)}</strong> (hệ thống sẽ tách
+                    lịch sử nguồn mới theo tùy chọn đã chọn).
+                  </span>
+                </label>
+              )}
+            </div>
+          )}
+
+          <div className="pt-2 flex justify-end">
             <button
               type="button"
-              onClick={() => setPreviewExpanded((prev) => !prev)}
-              aria-expanded={previewExpanded}
-              className="text-xs font-medium text-[#526058] hover:text-[#111C16] inline-flex items-center gap-1 cursor-pointer"
+              disabled={isSourceSwitching && !confirmSourceSwitch}
+              onClick={() => setWizardStep(2)}
+              className="min-h-[42px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-55 text-[#FFFFFF] text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
             >
-              <span>{previewExpanded ? "Thu gọn bảng mẫu" : "Mở xem trước bảng mẫu"}</span>
-              {previewExpanded ? (
+              <span>Tiếp tục</span>
+              <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* STEP 2: Upload Files + Optional Templates Drawer + Inspect + Metadata */}
+      {wizardStep === 2 && (
+        <section aria-label="Tải tệp dữ liệu lên" className="space-y-5">
+          {/* Collapsible Sample Templates Section */}
+          <div className="rounded-[12px] border border-[#E3E7E4] bg-[#F6F7F6]/60 overflow-hidden">
+            <div className="px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                aria-expanded={templatesOpen}
+                onClick={() => setTemplatesOpen((prev) => !prev)}
+                className="text-xs sm:text-[13px] font-semibold text-[#111C16] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-[#0F7B4F]" aria-hidden="true" />
+                <span>Chưa có file sẵn? Xem &amp; tải bộ file mẫu chuẩn (.zip / .xlsx)</span>
+                {templatesOpen ? (
+                  <ChevronUp className="w-3.5 h-3.5 text-[#526058]" aria-hidden="true" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 text-[#526058]" aria-hidden="true" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                disabled={downloadingKey !== null}
+                onClick={() => void handleDownloadBundle()}
+                className="min-h-[34px] px-3 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] disabled:opacity-60 text-[#0F7B4F] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+              >
+                {downloadingKey === "bundle" ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" />
+                ) : (
+                  <Archive className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                )}
+                <span>Tải trọn bộ 3 file mẫu (.zip)</span>
+              </button>
+            </div>
+
+            {templatesOpen && (
+              <div className="px-4 pb-4 pt-2 border-t border-[#E3E7E4] bg-[#FFFFFF] space-y-3.5">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {TEMPLATE_SPECS.map((spec) => {
+                    const isPreviewActive = previewExpanded && previewKind === spec.kind;
+                    return (
+                      <div
+                        key={spec.kind}
+                        className={`rounded-[10px] border p-3 flex flex-col justify-between gap-2.5 ${
+                          isPreviewActive
+                            ? "border-[#0F7B4F] bg-[#F5FAF7]"
+                            : "border-[#E3E7E4] bg-[#F6F7F6]/60"
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex items-start justify-between gap-2">
+                            <span className="text-xs font-semibold text-[#111C16]">
+                              {spec.title}
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                                spec.required
+                                  ? "bg-[#EBF4EF] text-[#0F7B4F]"
+                                  : "bg-[#FFFFFF] text-[#526058] border border-[#E3E7E4]"
+                              }`}
+                            >
+                              {spec.requirementLabel}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#526058] leading-relaxed">
+                            {spec.description}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={downloadingKey !== null}
+                            onClick={() => void handleDownloadSingleTemplate(spec.kind, spec.title)}
+                            aria-label={`Tải mẫu ${spec.title}`}
+                            className="flex-1 min-h-[32px] px-2 rounded-[7px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F1F3F1] text-[#111C16] text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            {downloadingKey === spec.kind ? (
+                              <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Download className="w-3 h-3 text-[#0F7B4F]" aria-hidden="true" />
+                            )}
+                            <span>Tải mẫu .xlsx</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPreviewKind(spec.kind);
+                              setPreviewExpanded(true);
+                            }}
+                            aria-label={`Xem cột mẫu ${spec.title}`}
+                            className={`min-h-[32px] px-2.5 rounded-[7px] border text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
+                              isPreviewActive
+                                ? "border-[#0F7B4F] bg-[#0F7B4F] text-[#FFFFFF]"
+                                : "border-[#E3E7E4] bg-[#FFFFFF] text-[#526058]"
+                            }`}
+                          >
+                            <Eye className="w-3 h-3" aria-hidden="true" />
+                            <span>Xem cột</span>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {previewExpanded && (
+                  <div className="overflow-x-auto border border-[#E3E7E4] rounded-[9px]">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-[#F6F7F6] border-b border-[#E3E7E4]">
+                          {activePreviewSpec.columns.map((col) => (
+                            <th
+                              key={col.name}
+                              className="py-2 px-3 font-semibold text-[#111C16] whitespace-nowrap"
+                            >
+                              {col.name}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E3E7E4] text-[#334139]">
+                        {activePreviewRows.map((row, rIdx) => (
+                          <tr key={rIdx}>
+                            {row.map((cellVal, cIdx) => (
+                              <td key={cIdx} className="py-1.5 px-3 whitespace-nowrap tnum">
+                                {cellVal}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {hasRealDataset && updateScope !== "all" && (
+            <div className="rounded-[9px] bg-[#F5FAF7] border border-[#D4E6DC] px-3.5 py-2 text-xs text-[#0F7B4F] font-medium">
+              {updateScope === "stock_only"
+                ? "Đang ở chế độ chỉ cập nhật tồn kho — lịch sử hóa đơn và điều kiện nhập hiện tại được giữ nguyên."
+                : updateScope === "sales_only"
+                  ? "Đang ở chế độ chỉ thêm hóa đơn mới — tồn kho và ngày chốt tồn hiện tại được giữ nguyên."
+                  : "Đang ở chế độ chỉ cập nhật điều kiện nhập — lịch sử hóa đơn và tồn kho hiện tại được giữ nguyên."}
+            </div>
+          )}
+
+          {/* Scoped File Pickers */}
+          <div className="space-y-3">
+            {visibleSpecs.map((spec) => {
+              const selectedFile = files[spec.kind];
+              const isBusy = inspecting[spec.kind];
+              const inspectErr = inspectErrors[spec.kind];
+              const inspectRes = inspectResults[spec.kind];
+              const unresolved = unresolvedRequiredFieldsFor(spec.kind);
+              const allTargetKeys = inspectRes
+                ? Object.keys({
+                    ...(inspectRes.required_field_labels || {}),
+                    ...(inspectRes.detected_mapping || {}),
+                  })
+                : [];
+
+              return (
+                <div
+                  key={spec.kind}
+                  className="rounded-[12px] border border-[#E3E7E4] bg-[#FFFFFF] p-4 space-y-3"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-[13px] font-semibold text-[#111C16]">
+                          {spec.title}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
+                            spec.required
+                              ? "bg-[#EBF4EF] text-[#0F7B4F]"
+                              : "bg-[#F6F7F6] text-[#526058]"
+                          }`}
+                        >
+                          {spec.requirementLabel}
+                        </span>
+                      </div>
+                      {selectedFile ? (
+                        <p className="text-xs text-[#0F7B4F] font-medium truncate">
+                          {selectedFile.name} ·{" "}
+                          <span className="tnum text-[#526058]">
+                            {formatFileSize(selectedFile.size)}
+                          </span>
+                        </p>
+                      ) : (
+                        <p className="text-xs text-[#6E7B73]">
+                          Chưa chọn tệp (.xlsx hoặc .csv · tối đa 20MB)
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0">
+                      <label
+                        htmlFor={`${idPrefix}-file-${spec.kind}`}
+                        className="min-h-[36px] px-3.5 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-[#0F7B4F] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      >
+                        <Upload className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                        <span>{selectedFile ? "Đổi tệp khác" : "Chọn tệp (.xlsx / .csv)"}</span>
+                      </label>
+                      <input
+                        id={`${idPrefix}-file-${spec.kind}`}
+                        type="file"
+                        accept=".xlsx,.csv"
+                        className="sr-only"
+                        onChange={(e) => handleFileChange(spec.kind, e)}
+                      />
+                      {selectedFile && (
+                        <button
+                          type="button"
+                          onClick={() => handleClearFile(spec.kind)}
+                          aria-label={`Bỏ chọn tệp ${spec.title}`}
+                          className="min-h-[36px] w-9 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#FEF2F2] hover:text-[#C0362C] text-[#526058] inline-flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <X className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isBusy && (
+                    <div className="flex items-center gap-2 text-xs text-[#526058]">
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F7B4F]" aria-hidden="true" />
+                      <span>Đang kiểm tra tiêu đề cột trong tệp...</span>
+                    </div>
+                  )}
+
+                  {inspectErr && (
+                    <div
+                      role="alert"
+                      className="rounded-[9px] bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-xs text-[#991B1B] flex items-start gap-2"
+                    >
+                      <AlertCircle className="w-4 h-4 text-[#C0362C] shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{inspectErr}</span>
+                    </div>
+                  )}
+
+                  {inspectRes && !inspectErr && !isBusy && (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        {unresolved.length === 0 ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F7B4F]">
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              Đã khớp đủ cột chuẩn ({inspectRes.columns.length} cột đọc được)
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B45309]">
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            <span>
+                              Cần ghép thêm {unresolved.length} cột bắt buộc từ tệp của bạn
+                            </span>
+                          </span>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setMappingOpen((prev) => ({
+                              ...prev,
+                              [spec.kind]: !prev[spec.kind],
+                            }))
+                          }
+                          className="text-xs font-medium text-[#526058] hover:text-[#111C16] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{mappingOpen[spec.kind] ? "Ẩn ghép cột" : "Chỉnh ghép cột"}</span>
+                        </button>
+                      </div>
+
+                      {mappingOpen[spec.kind] && (
+                        <div className="rounded-[10px] bg-[#F6F7F6] border border-[#E3E7E4] p-3 space-y-2.5">
+                          <p className="text-xs text-[#526058]">
+                            Chọn cột trong tệp <strong>{inspectRes.filename}</strong> tương ứng với
+                            từng trường của RetailPilot AI:
+                          </p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {allTargetKeys.map((target) => {
+                              const reqLabel = inspectRes.required_field_labels?.[target];
+                              const isReq = Boolean(reqLabel);
+                              const currentVal = manualMappings[spec.kind]?.[target] ?? "";
+                              const missingThis = isReq && !currentVal;
+                              return (
+                                <div key={target} className="space-y-1">
+                                  <label
+                                    htmlFor={`${idPrefix}-map-${spec.kind}-${target}`}
+                                    className="block text-[11px] font-semibold text-[#111C16]"
+                                  >
+                                    {reqLabel || target}{" "}
+                                    {isReq && <span className="text-[#C0362C]">*</span>}
+                                  </label>
+                                  <select
+                                    id={`${idPrefix}-map-${spec.kind}-${target}`}
+                                    value={currentVal}
+                                    onChange={(e) =>
+                                      handleMappingChange(spec.kind, target, e.target.value)
+                                    }
+                                    className={`w-full min-h-[34px] px-2.5 rounded-[8px] border text-xs bg-[#FFFFFF] focus:outline-none ${
+                                      missingThis
+                                        ? "border-[#D97706] text-[#9A4A0B]"
+                                        : "border-[#E3E7E4] text-[#111C16] focus:border-[#0F7B4F]"
+                                    }`}
+                                  >
+                                    <option value="">-- Chọn cột tương ứng --</option>
+                                    {inspectRes.columns.map((col) => (
+                                      <option key={col} value={col}>
+                                        {col}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Metadata & Stock Date */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label
+                htmlFor={`${idPrefix}-branch`}
+                className="flex items-center gap-1.5 text-xs font-semibold text-[#111C16]"
+              >
+                <Building2 className="w-3.5 h-3.5 text-[#0F7B4F]" aria-hidden="true" />
+                <span>Tên chi nhánh (tùy chọn)</span>
+              </label>
+              <input
+                id={`${idPrefix}-branch`}
+                type="text"
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                placeholder="Ví dụ: Cửa hàng chính"
+                className="w-full min-h-[40px] px-3 rounded-[9px] border border-[#E3E7E4] bg-[#FFFFFF] text-sm text-[#111C16] placeholder:text-[#6E7B73] focus:border-[#0F7B4F] focus:outline-none"
+              />
+            </div>
+
+            {(updateScope === "all" || updateScope === "stock_only") && (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor={`${idPrefix}-stock-date`}
+                  className="flex items-center gap-1.5 text-xs font-semibold text-[#111C16]"
+                >
+                  <Calendar className="w-3.5 h-3.5 text-[#0F7B4F]" aria-hidden="true" />
+                  <span>Ngày chốt tồn kho (tùy chọn)</span>
+                </label>
+                <input
+                  id={`${idPrefix}-stock-date`}
+                  type="date"
+                  value={stockDate}
+                  onChange={(e) => setStockDate(e.target.value)}
+                  className="w-full min-h-[40px] px-3 rounded-[9px] border border-[#E3E7E4] bg-[#FFFFFF] text-sm text-[#111C16] focus:border-[#0F7B4F] focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Optional Advanced Coverage Dates & Branch Confirmation */}
+          <div className="rounded-[10px] border border-[#E3E7E4] bg-[#F6F7F6]/40 px-3.5 py-2.5">
+            <button
+              type="button"
+              aria-expanded={advancedOpen}
+              onClick={() => setAdvancedOpen((prev) => !prev)}
+              className="text-xs font-medium text-[#526058] hover:text-[#111C16] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <span>Tùy chọn nâng cao (Khoảng ngày bán xác thực &amp; đổi chi nhánh)</span>
+              {advancedOpen ? (
                 <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
               ) : (
                 <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
               )}
             </button>
-          </div>
 
-          {previewExpanded && (
-            <div className="p-3.5 space-y-2.5">
-              <div className="overflow-x-auto border border-[#E3E7E4] rounded-[9px]">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-[#F6F7F6] border-b border-[#E3E7E4]">
-                      {activePreviewSpec.columns.map((col) => (
-                        <th
-                          key={col.name}
-                          className="py-2 px-3 font-semibold text-[#111C16] whitespace-nowrap align-top"
-                        >
-                          <div className="space-y-1">
-                            <span>{col.name}</span>
-                            <div>
-                              <span
-                                className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                                  col.required === "required"
-                                    ? "bg-[#EBF4EF] text-[#0F7B4F]"
-                                    : "bg-[#EAEFED] text-[#526058]"
-                                }`}
-                              >
-                                {col.required === "required"
-                                  ? "Bắt buộc"
-                                  : col.required === "recommended"
-                                    ? "Khuyến nghị"
-                                    : "Tùy chọn"}
-                              </span>
-                            </div>
-                          </div>
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E3E7E4] text-[#111C16]">
-                    {activePreviewRows.map((row, rIdx) => (
-                      <tr key={rIdx} className="hover:bg-[#F6F7F6]/60">
-                        {row.map((cellVal, cIdx) => (
-                          <td
-                            key={cIdx}
-                            className="py-2 px-3 whitespace-nowrap tnum text-[#334139]"
-                          >
-                            {cellVal}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <p className="text-[11px] text-[#526058] leading-relaxed">
-                Mỗi file mẫu tải về đều có sẵn 6 mặt hàng tạp hóa đồng bộ cùng 1 sheet{" "}
-                <strong>Hướng dẫn</strong> chi tiết. Lưu ý: <strong>Mã hàng</strong> và{" "}
-                <strong>ĐVT</strong> cần khớp nhau giữa các file.
-              </p>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* STEP 2: POS Source & File Pickers + Auto Header Inspection */}
-      <section aria-label="Chọn nguồn và tải tệp dữ liệu" className="space-y-4">
-        <div className="space-y-0.5">
-          <h2 className="text-sm sm:text-[15px] font-semibold text-[#111C16]">
-            Bước 2 · Chọn nguồn phần mềm &amp; tải tệp lên (.xlsx / .csv)
-          </h2>
-          <p className="text-xs text-[#526058]">
-            Giới hạn tối đa 20MB mỗi tệp. Nếu dùng file <code>.xls</code> cũ, hãy mở bằng Excel và
-            chọn <strong>Lưu dưới dạng (.xlsx)</strong> trước khi tải lên.
-          </p>
-        </div>
-
-        <div className="space-y-1.5">
-          <label
-            htmlFor={`${idPrefix}-pos-source`}
-            className="block text-[13px] font-semibold text-[#111C16]"
-          >
-            Nguồn tệp dữ liệu của bạn
-          </label>
-          <select
-            id={`${idPrefix}-pos-source`}
-            value={posSource}
-            onChange={(e) => {
-              setPosSource(e.target.value);
-              setUploadError(null);
-            }}
-            className="w-full min-h-[42px] px-3.5 rounded-[10px] border border-[#E3E7E4] bg-[#FFFFFF] text-sm text-[#111C16] focus:border-[#0F7B4F] focus:ring-2 focus:ring-[#0F7B4F]/15 focus:outline-none"
-          >
-            {POS_SOURCE_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        {/* 3 File Pickers with Header Inspection & Column Mapping */}
-        <div className="space-y-3">
-          {TEMPLATE_SPECS.map((spec) => {
-            const selectedFile = files[spec.kind];
-            const isBusy = inspecting[spec.kind];
-            const inspectErr = inspectErrors[spec.kind];
-            const inspectRes = inspectResults[spec.kind];
-            const unresolved = unresolvedRequiredFieldsFor(spec.kind);
-            const allTargetKeys = inspectRes
-              ? Object.keys({
-                  ...(inspectRes.required_field_labels || {}),
-                  ...(inspectRes.detected_mapping || {}),
-                })
-              : [];
-
-            return (
-              <div
-                key={spec.kind}
-                className="rounded-[12px] border border-[#E3E7E4] bg-[#FFFFFF] p-4 space-y-3"
-              >
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-                  <div className="space-y-0.5 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[13px] font-semibold text-[#111C16]">
-                        {spec.kind === "sales"
-                          ? "1. File lịch sử bán hàng"
-                          : spec.kind === "stock"
-                            ? "2. File tồn kho hiện tại"
-                            : "3. File giá nhập & nhà cung cấp"}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-[6px] text-[11px] font-semibold ${
-                          spec.required
-                            ? "bg-[#EBF4EF] text-[#0F7B4F]"
-                            : "bg-[#F6F7F6] text-[#526058]"
-                        }`}
-                      >
-                        {spec.requirementLabel}
-                      </span>
-                    </div>
-                    {selectedFile ? (
-                      <p className="text-xs text-[#0F7B4F] font-medium truncate">
-                        {selectedFile.name} ·{" "}
-                        <span className="tnum text-[#526058]">
-                          {formatFileSize(selectedFile.size)}
-                        </span>
-                      </p>
-                    ) : (
-                      <p className="text-xs text-[#6E7B73]">
-                        Chưa chọn tệp (.xlsx hoặc .csv)
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0">
+            {advancedOpen && (
+              <div className="mt-3 pt-3 border-t border-[#E3E7E4] space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
                     <label
-                      htmlFor={`${idPrefix}-file-${spec.kind}`}
-                      className="min-h-[36px] px-3.5 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-[#0F7B4F] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                      htmlFor={`${idPrefix}-cov-start`}
+                      className="block text-xs font-semibold text-[#111C16]"
                     >
-                      <Upload className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                      <span>{selectedFile ? "Đổi tệp khác" : "Chọn tệp (.xlsx / .csv)"}</span>
+                      Từ ngày bán hàng (tùy chọn)
                     </label>
                     <input
-                      id={`${idPrefix}-file-${spec.kind}`}
-                      type="file"
-                      accept=".xlsx,.csv"
-                      className="sr-only"
-                      onChange={(e) => handleFileChange(spec.kind, e)}
+                      id={`${idPrefix}-cov-start`}
+                      type="date"
+                      value={salesCoverageStart}
+                      onChange={(e) => setSalesCoverageStart(e.target.value)}
+                      className="w-full min-h-[38px] px-3 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] text-xs text-[#111C16] focus:border-[#0F7B4F] focus:outline-none"
                     />
-                    {selectedFile && (
-                      <button
-                        type="button"
-                        onClick={() => handleClearFile(spec.kind)}
-                        aria-label={`Bỏ chọn tệp ${spec.title}`}
-                        className="min-h-[36px] w-9 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#FEF2F2] hover:text-[#C0362C] text-[#526058] inline-flex items-center justify-center cursor-pointer transition-colors"
-                      >
-                        <X className="w-4 h-4" aria-hidden="true" />
-                      </button>
-                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={`${idPrefix}-cov-end`}
+                      className="block text-xs font-semibold text-[#111C16]"
+                    >
+                      Đến ngày bán hàng (tùy chọn)
+                    </label>
+                    <input
+                      id={`${idPrefix}-cov-end`}
+                      type="date"
+                      value={salesCoverageEnd}
+                      onChange={(e) => setSalesCoverageEnd(e.target.value)}
+                      className="w-full min-h-[38px] px-3 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] text-xs text-[#111C16] focus:border-[#0F7B4F] focus:outline-none"
+                    />
                   </div>
                 </div>
 
-                {/* Inspection Feedback */}
-                {isBusy && (
-                  <div className="flex items-center gap-2 text-xs text-[#526058]">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F7B4F]" aria-hidden="true" />
-                    <span>Đang kiểm tra tiêu đề cột trong tệp...</span>
-                  </div>
-                )}
-
-                {inspectErr && (
-                  <div
-                    role="alert"
-                    className="rounded-[9px] bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 text-xs text-[#991B1B] flex items-start gap-2"
-                  >
-                    <AlertCircle className="w-4 h-4 text-[#C0362C] shrink-0 mt-0.5" aria-hidden="true" />
-                    <span>{inspectErr}</span>
-                  </div>
-                )}
-
-                {inspectRes && !inspectErr && !isBusy && (
-                  <div className="space-y-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      {unresolved.length === 0 ? (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F7B4F]">
-                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>
-                            Đã khớp đủ cột chuẩn ({inspectRes.columns.length} cột đọc được)
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B45309]">
-                          <AlertTriangle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                          <span>
-                            Cần ghép thêm {unresolved.length} cột bắt buộc từ tệp của bạn
-                          </span>
-                        </span>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMappingOpen((prev) => ({
-                            ...prev,
-                            [spec.kind]: !prev[spec.kind],
-                          }))
-                        }
-                        className="text-xs font-medium text-[#526058] hover:text-[#111C16] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>{mappingOpen[spec.kind] ? "Ẩn ghép cột" : "Chỉnh ghép cột"}</span>
-                      </button>
-                    </div>
-
-                    {mappingOpen[spec.kind] && (
-                      <div className="rounded-[10px] bg-[#F6F7F6] border border-[#E3E7E4] p-3 space-y-2.5">
-                        <p className="text-xs text-[#526058]">
-                          Chọn cột trong tệp <strong>{inspectRes.filename}</strong> tương ứng với
-                          từng trường của RetailPilot AI:
-                        </p>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {allTargetKeys.map((target) => {
-                            const reqLabel = inspectRes.required_field_labels?.[target];
-                            const isReq = Boolean(reqLabel);
-                            const currentVal = manualMappings[spec.kind]?.[target] ?? "";
-                            const missingThis = isReq && !currentVal;
-                            return (
-                              <div key={target} className="space-y-1">
-                                <label
-                                  htmlFor={`${idPrefix}-map-${spec.kind}-${target}`}
-                                  className="block text-[11px] font-semibold text-[#111C16]"
-                                >
-                                  {reqLabel || target}{" "}
-                                  {isReq && <span className="text-[#C0362C]">*</span>}
-                                </label>
-                                <select
-                                  id={`${idPrefix}-map-${spec.kind}-${target}`}
-                                  value={currentVal}
-                                  onChange={(e) =>
-                                    handleMappingChange(spec.kind, target, e.target.value)
-                                  }
-                                  className={`w-full min-h-[34px] px-2.5 rounded-[8px] border text-xs bg-[#FFFFFF] focus:outline-none ${
-                                    missingThis
-                                      ? "border-[#D97706] text-[#9A4A0B]"
-                                      : "border-[#E3E7E4] text-[#111C16] focus:border-[#0F7B4F]"
-                                  }`}
-                                >
-                                  <option value="">-- Chọn cột tương ứng --</option>
-                                  {inspectRes.columns.map((col) => (
-                                    <option key={col} value={col}>
-                                      {col}
-                                    </option>
-                                  ))}
-                                </select>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </div>
+                {hasRealDataset && (
+                  <label className="flex items-center gap-2 text-xs text-[#526058] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={confirmBranchSwitch}
+                      onChange={(e) => setConfirmBranchSwitch(e.target.checked)}
+                      className="rounded border-[#D1D8D4] text-[#0F7B4F]"
+                    />
+                    <span>Xác nhận nếu tải tệp từ chi nhánh khác với lần nhập trước</span>
+                  </label>
                 )}
               </div>
-            );
-          })}
-        </div>
-
-        {/* Optional Branch & Stock Date */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="space-y-1.5">
-            <label
-              htmlFor={`${idPrefix}-branch`}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#111C16]"
-            >
-              <Building2 className="w-3.5 h-3.5 text-[#0F7B4F]" aria-hidden="true" />
-              <span>Tên chi nhánh (tùy chọn)</span>
-            </label>
-            <input
-              id={`${idPrefix}-branch`}
-              type="text"
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              placeholder="Ví dụ: Cửa hàng chính"
-              className="w-full min-h-[40px] px-3 rounded-[9px] border border-[#E3E7E4] bg-[#FFFFFF] text-sm text-[#111C16] placeholder:text-[#6E7B73] focus:border-[#0F7B4F] focus:outline-none"
-            />
+            )}
           </div>
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor={`${idPrefix}-stock-date`}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[#111C16]"
+          {previewError && (
+            <div
+              role="alert"
+              className="rounded-[12px] border border-[#FECACA] bg-[#FEF2F2] p-4 flex items-start gap-2.5 text-xs sm:text-[13px] text-[#991B1B]"
             >
-              <Calendar className="w-3.5 h-3.5 text-[#0F7B4F]" aria-hidden="true" />
-              <span>Ngày chốt tồn kho (tùy chọn)</span>
-            </label>
-            <input
-              id={`${idPrefix}-stock-date`}
-              type="date"
-              value={stockDate}
-              onChange={(e) => setStockDate(e.target.value)}
-              className="w-full min-h-[40px] px-3 rounded-[9px] border border-[#E3E7E4] bg-[#FFFFFF] text-sm text-[#111C16] focus:border-[#0F7B4F] focus:outline-none"
-            />
-          </div>
-        </div>
-      </section>
+              <AlertCircle className="w-4 h-4 text-[#C0362C] shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{previewError}</span>
+            </div>
+          )}
 
-      {/* STEP 3: Errors / Results / Submit Action */}
-      {uploadError && (
-        <div
-          role="alert"
-          className="rounded-[12px] border border-[#FECACA] bg-[#FEF2F2] p-4 flex items-start gap-2.5 text-xs sm:text-[13px] text-[#991B1B]"
-        >
-          <AlertCircle className="w-4 h-4 text-[#C0362C] shrink-0 mt-0.5" aria-hidden="true" />
-          <span>{uploadError}</span>
-        </div>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => setWizardStep(1)}
+              className="min-h-[42px] px-4 rounded-[10px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-xs sm:text-sm font-medium text-[#526058] hover:text-[#111C16] inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+              <span>Quay lại</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!canRunPreview}
+              aria-busy={previewBusy}
+              onClick={() => void handleRunPreview()}
+              className="min-h-[44px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-55 text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+            >
+              {previewBusy ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
+                  <span>Đang đọc &amp; kiểm tra tệp...</span>
+                </>
+              ) : (
+                <>
+                  <span>Kiểm tra dữ liệu</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
+                </>
+              )}
+            </button>
+          </div>
+
+          {hasUnresolvedMappings && (
+            <p className="text-right text-xs text-[#B45309] font-medium">
+              Vui lòng ghép đủ các cột có dấu (*) trước khi kiểm tra dữ liệu.
+            </p>
+          )}
+        </section>
       )}
 
-      {uploadResult && uploadResult.status === "ready" && (
-        <div className="rounded-[12px] border border-[#C6DFD2] bg-[#EBF4EF] p-4 space-y-3.5">
-          <div className="flex items-start gap-2.5">
+      {/* STEP 3: Import Review or Commit Completion */}
+      {wizardStep === 3 && previewResult && !committedResult && (
+        <ImportReviewStep
+          preview={previewResult}
+          committing={committing}
+          commitError={commitError}
+          downloadingReport={downloadingReport}
+          onBack={() => {
+            setCommitError(null);
+            setWizardStep(2);
+          }}
+          onDownloadReport={() => void handleDownloadPreviewReport()}
+          onCommit={() => void handleCommitPreview()}
+          onRePreview={() => {
+            setCommitError(null);
+            setPreviewResult(null);
+            setWizardStep(2);
+          }}
+        />
+      )}
+
+      {wizardStep === 3 && committedResult && (
+        <section
+          aria-label="Cập nhật dữ liệu thành công"
+          className="rounded-[12px] border border-[#C6DFD2] bg-[#EBF4EF] p-5 space-y-4"
+        >
+          <div className="flex items-start gap-3">
             <CheckCircle2 className="w-5 h-5 text-[#0F7B4F] shrink-0 mt-0.5" aria-hidden="true" />
             <div className="space-y-1 min-w-0">
-              <p className="text-sm font-semibold text-[#111C16]">
+              <p className="text-base font-bold text-[#111C16]">
                 Phân tích dữ liệu hoàn tất —{" "}
-                <span className="text-[#0F7B4F] tnum">{uploadResult.ready_skus_count}</span> mặt hàng
-                sẵn sàng
+                <span className="text-[#0F7B4F] tnum">{committedResult.ready_skus_count}</span> mặt
+                hàng sẵn sàng
               </p>
               <p className="text-xs text-[#334139] leading-relaxed">
-                Nguồn: <strong>{formatPosSourceLabel(uploadResult.pos_source, false)}</strong>
-                {uploadResult.branch ? ` · Chi nhánh: ${uploadResult.branch}` : ""}
-                {uploadResult.stock_date ? ` · Chốt tồn: ${uploadResult.stock_date}` : ""}
+                Nguồn: <strong>{formatPosSourceLabel(committedResult.pos_source, false)}</strong>
+                {committedResult.branch ? ` · Chi nhánh: ${committedResult.branch}` : ""}
+                {committedResult.stock_date ? ` · Chốt tồn: ${committedResult.stock_date}` : ""}
               </p>
             </div>
           </div>
+
+          {committedResult.pos_auto_sync_paused && (
+            <div className="rounded-[9px] bg-[#FFFBF2] border border-[#EFE0C4] px-3.5 py-2 text-xs text-[#7C3F0E]">
+              Đồng bộ tự động KiotViet đã được tạm dừng để bảo vệ bộ dữ liệu bạn vừa cập nhật.
+            </div>
+          )}
 
           {postUploadTrialState === "activated" && (
             <div className="rounded-[9px] bg-[#FFFFFF] border border-[#C6DFD2] px-3.5 py-2.5 flex items-center gap-2 text-xs text-[#111C16]">
@@ -1000,18 +1415,7 @@ export function ExcelDatasetUploadPanel({
             </div>
           )}
 
-          {uploadResult.warnings_json && uploadResult.warnings_json.length > 0 && (
-            <div className="rounded-[9px] bg-[#FFFBF2] border border-[#EFE0C4] px-3.5 py-2.5 space-y-1 text-xs text-[#7C3F0E]">
-              <p className="font-semibold">Lưu ý chất lượng dữ liệu:</p>
-              <ul className="list-disc pl-4 space-y-0.5">
-                {uploadResult.warnings_json.slice(0, 4).map((w, idx) => (
-                  <li key={idx}>{formatIssueItem(w)}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
             <Link
               to="/app"
               className="min-h-[40px] px-4 rounded-[9px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 transition-colors"
@@ -1025,70 +1429,16 @@ export function ExcelDatasetUploadPanel({
             >
               <span>Lập đơn nhập hàng</span>
             </Link>
+            <button
+              type="button"
+              onClick={handleResetWizard}
+              className="min-h-[40px] px-3.5 rounded-[9px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-xs font-medium text-[#526058] cursor-pointer"
+            >
+              Cập nhật thêm dữ liệu
+            </button>
           </div>
-        </div>
+        </section>
       )}
-
-      {uploadResult && uploadResult.status !== "ready" && (
-        <div
-          role="alert"
-          className="rounded-[12px] border border-[#EFE0C4] bg-[#FFFBF2] p-4 space-y-2 text-xs sm:text-[13px] text-[#7C3F0E]"
-        >
-          <div className="flex items-start gap-2">
-            <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" aria-hidden="true" />
-            <div className="space-y-1">
-              <p className="font-semibold text-[#111C16]">
-                Dữ liệu chưa khớp để đưa vào phân tích
-              </p>
-              <p className="text-xs text-[#526058]">
-                Vui lòng kiểm tra các điểm dưới đây và tải lại tệp đã sửa (dữ liệu đang dùng trước
-                đó của cửa hàng vẫn được giữ nguyên an toàn):
-              </p>
-            </div>
-          </div>
-          <ul className="list-disc pl-6 space-y-1 text-xs">
-            {(uploadResult.warnings_json || []).map((w, i) => (
-              <li key={`w-${i}`}>{formatIssueItem(w)}</li>
-            ))}
-            {(uploadResult.reconciliation_issues_json || []).slice(0, 6).map((iss, i) => (
-              <li key={`i-${i}`}>{formatIssueItem(iss)}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <div className="space-y-2">
-        <button
-          type="button"
-          disabled={!canSubmit}
-          aria-busy={uploading}
-          onClick={() => void handleUploadSubmit()}
-          className="w-full min-h-[46px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-55 text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
-        >
-          {uploading ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-              <span>Đang tải lên &amp; phân tích dữ liệu...</span>
-            </>
-          ) : (
-            <>
-              <Check className="w-4 h-4 shrink-0" strokeWidth={2} aria-hidden="true" />
-              <span>Tải lên &amp; Phân tích dữ liệu</span>
-            </>
-          )}
-        </button>
-
-        {!files.sales || !files.stock ? (
-          <p className="text-center text-xs text-[#6E7B73]">
-            Vui lòng chọn đủ 2 tệp bắt buộc: <strong>Lịch sử bán hàng</strong> và{" "}
-            <strong>Tồn kho hiện tại</strong>.
-          </p>
-        ) : hasUnresolvedMappings ? (
-          <p className="text-center text-xs text-[#B45309] font-medium">
-            Vui lòng ghép đủ các cột có dấu (*) trước khi tải lên phân tích.
-          </p>
-        ) : null}
-      </div>
     </div>
   );
 }

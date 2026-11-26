@@ -42,6 +42,7 @@ import {
   type ForecastOut,
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { computeDataFreshness, formatReadinessBadge } from "../lib/dataFreshness";
 import { useWorkspace, type HorizonDays } from "../lib/workspace";
 
 export interface DashboardReorderItem {
@@ -326,21 +327,27 @@ export function HomePage() {
   const isDemoMode = Boolean(store?.is_demo_mode || data?.is_demo_mode);
   const lastSyncedAt = data?.last_synced_at ?? store?.pos_sync_summary?.last_synced_at ?? null;
   const todayVnLabel = useMemo(() => formatTodayVnLabel(), []);
-
-  const staleSyncDays = useMemo(() => {
-    if (isDemoMode || !lastSyncedAt) {
-      return null;
-    }
-    const parsed = new Date(lastSyncedAt);
-    if (Number.isNaN(parsed.getTime())) {
-      return null;
-    }
-    const diffMs = Date.now() - parsed.getTime();
-    if (diffMs <= 24 * 60 * 60 * 1000) {
-      return null;
-    }
-    return Math.max(1, Math.floor(diffMs / (24 * 60 * 60 * 1000)));
-  }, [isDemoMode, lastSyncedAt]);
+  const freshness = useMemo(
+    () => computeDataFreshness(store, lastSyncedAt),
+    [store, lastSyncedAt]
+  );
+  const readinessInfo = useMemo(
+    () =>
+      formatReadinessBadge(
+        forecast?.reliability?.readiness_status ?? store?.active_dataset_summary?.readiness_status,
+        forecast?.reliability?.coverage_status ?? store?.active_dataset_summary?.coverage_status,
+        forecast?.reliability?.observed_sales_days,
+        completeMonths
+      ),
+    [
+      forecast?.reliability?.readiness_status,
+      forecast?.reliability?.coverage_status,
+      forecast?.reliability?.observed_sales_days,
+      store?.active_dataset_summary?.readiness_status,
+      store?.active_dataset_summary?.coverage_status,
+      completeMonths,
+    ]
+  );
 
   const urgentTopItems = useMemo(
     () => [...reorderItems].sort((a, b) => a.days_of_cover - b.days_of_cover).slice(0, 4),
@@ -371,8 +378,8 @@ export function HomePage() {
 
       {!hasDataset ? (
         <NoDatasetCard
-          title="Kết nối KiotViet để bắt đầu nhận gợi ý nhập hàng"
-          description="Liên kết trực tiếp gian hàng KiotViet để tự động kéo hóa đơn, tồn kho và nhà cung cấp mỗi đêm."
+          title="Chào mừng bạn đến với RetailPilot AI"
+          description="Thêm dữ liệu cửa hàng để nhận gợi ý nhập hàng phù hợp với số vốn của bạn."
         />
       ) : summaryQuery.isLoading && !data ? (
         <HomeSkeleton />
@@ -917,20 +924,28 @@ export function HomePage() {
               </div>
 
               <div className="pt-2.5 border-t border-[#EEF1EF] space-y-2">
-                {staleSyncDays !== null && (
+                {!isDemoMode && freshness.isStaleAlert && freshness.bannerMessage && (
                   <div
                     role="status"
-                    className="rounded-[8px] bg-[#FFFBF2] border border-[#EFE0C4] px-3 py-2 flex items-center justify-between gap-2 text-xs text-[#9A4A0B]"
+                    className={`rounded-[8px] border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                      freshness.level === "stale"
+                        ? "bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]"
+                        : "bg-[#FFFBF2] border-[#EFE0C4] text-[#9A4A0B]"
+                    }`}
                   >
                     <span className="inline-flex items-center gap-1.5 font-medium tnum">
                       <AlertCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                      <span>Dữ liệu cập nhật cách đây {staleSyncDays} ngày — nên đồng bộ lại</span>
+                      <span>{freshness.bannerMessage}</span>
                     </span>
                     <Link
-                      to="/app/settings?section=kiotviet"
+                      to={
+                        freshness.mode === "manual_file"
+                          ? "/app/connect?tab=upload&scope=stock_only"
+                          : "/app/settings?section=kiotviet"
+                      }
                       className="font-semibold underline whitespace-nowrap shrink-0"
                     >
-                      Đồng bộ
+                      {freshness.mode === "manual_file" ? "Cập nhật tồn kho" : "Đồng bộ"}
                     </Link>
                   </div>
                 )}
@@ -939,7 +954,9 @@ export function HomePage() {
                   <span className="text-[#6E7B73] tnum">
                     {isDemoMode
                       ? "Chế độ dữ liệu mẫu · Minh họa 7,5 tháng bán hàng"
-                      : `Dữ liệu từ KiotViet · ${formatLastSyncedLabel(lastSyncedAt)}`}
+                      : freshness.mode === "manual_file"
+                        ? `Dữ liệu từ ${freshness.sourceLabel} · ${freshness.ageLabel}`
+                        : `Dữ liệu từ KiotViet · ${formatLastSyncedLabel(lastSyncedAt)}`}
                   </span>
                   <Link
                     to="/app/assistant"
@@ -981,7 +998,9 @@ export function HomePage() {
                 <p className="text-xs text-[#526058]">
                   {isDemoMode
                     ? "Dựa trên bộ dữ liệu tạp hóa mẫu 7,5 tháng"
-                    : "Dựa trên lịch sử bán hàng và tồn kho đồng bộ từ KiotViet"}
+                    : freshness.mode === "manual_file"
+                      ? `Dựa trên tệp ${freshness.sourceLabel} bạn đã tải lên`
+                      : "Dựa trên lịch sử bán hàng và tồn kho đồng bộ từ KiotViet"}
                 </p>
               </div>
               <button
@@ -1034,21 +1053,25 @@ export function HomePage() {
                   <span className="block font-semibold text-[#111C16]">
                     {isDemoMode
                       ? "Dữ liệu tạp hóa mẫu (7,5 tháng)"
-                      : forecast?.reliability?.data_source_label || "Lịch sử hóa đơn KiotViet"}
+                      : forecast?.reliability?.data_source_label || freshness.sourceLabel}
                   </span>
                   <span className="block text-[11px] text-[#526058] tnum">
                     {isDemoMode
                       ? "Minh họa 7,5 tháng bán hàng liên tục"
                       : completeMonths > 0
-                        ? `${completeMonths} tháng đầy đủ${dateRangeLabel ? ` (${dateRangeLabel})` : ""}`
-                        : "Ước tính từ dữ liệu ngắn ngày"}
+                        ? `${completeMonths} tháng đầy đủ${dateRangeLabel ? ` (${dateRangeLabel})` : ""} · ${readinessInfo.coverageLabel}`
+                        : forecast?.reliability?.observed_sales_days
+                          ? `${forecast.reliability.observed_sales_days} ngày bán hàng · ${readinessInfo.label}`
+                          : readinessInfo.label}
                   </span>
                 </div>
 
                 <div className="rounded-[10px] bg-[#F6F7F6] border border-[#E3E7E4] p-3 space-y-0.5">
-                  <span className="block text-[11px] text-[#6E7B73]">Phương pháp áp dụng</span>
+                  <span className="block text-[11px] text-[#6E7B73]">Mức sẵn sàng &amp; phương pháp</span>
                   <span className="block font-semibold text-[#111C16]">
-                    {forecast?.reliability?.method_label || "Dự báo theo lịch sử bán hàng"}
+                    {forecast?.reliability?.readiness_label ||
+                      forecast?.reliability?.method_label ||
+                      readinessInfo.label}
                   </span>
                 </div>
               </div>

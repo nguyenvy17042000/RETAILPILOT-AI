@@ -211,6 +211,20 @@ export interface OrderReconcileKiotVietResponse {
   message: string;
 }
 
+export interface ActiveDatasetSummaryOut {
+  upload_id: number;
+  pos_source: string;
+  import_mode: string;
+  update_scope: string;
+  branch: string | null;
+  stock_date: string | null;
+  sales_coverage_start: string | null;
+  sales_coverage_end: string | null;
+  coverage_status: string;
+  readiness_status: string;
+  created_at: string;
+}
+
 export interface StoreOut {
   id: number;
   owner_id: number;
@@ -226,9 +240,11 @@ export interface StoreOut {
   morning_digest_hour_vn?: number;
   morning_digest_last_sent_date?: string | null;
   active_upload_id: number | null;
+  dataset_version?: number;
   is_demo_mode: boolean;
   created_at: string;
   pos_sync_summary?: PosSyncSummaryOut | null;
+  active_dataset_summary?: ActiveDatasetSummaryOut | null;
 }
 
 export interface MorningDigestPreviewOut {
@@ -1026,6 +1042,9 @@ export interface HeaderInspectOut {
   needs_mapping: boolean;
 }
 
+export type DatasetUpdateScope = "all" | "sales_only" | "stock_only" | "terms_only";
+export type DatasetImportMode = "merge_history" | "replace_all";
+
 export interface DatasetUploadOut {
   id: number;
   store_id: number;
@@ -1039,16 +1058,114 @@ export interface DatasetUploadOut {
   purchase_terms_confirmed: boolean;
   reconciliation_issues_json: unknown[];
   warnings_json: unknown[];
+  import_mode?: string;
+  import_summary_json?: Record<string, unknown>;
   branch: string | null;
   stock_date: string | null;
+  update_scope?: string;
+  sales_coverage_start?: string | null;
+  sales_coverage_end?: string | null;
+  coverage_status?: string;
+  readiness_status?: string;
   created_at: string;
 }
 
 export interface DatasetUploadActionOut extends DatasetUploadOut {
   active_upload_id: number | null;
   is_demo_mode: boolean;
+  dataset_version?: number;
+  pos_auto_sync_paused?: boolean;
   ready_skus_count: number;
   short_history_fallback: boolean;
+}
+
+export interface ImportPreviewConflictOut {
+  code?: string;
+  severity?: string;
+  message: string;
+  invoice_id?: string | null;
+  sku?: string | null;
+  detail?: Record<string, unknown>;
+}
+
+export interface ImportPreviewOut {
+  preview_id: string;
+  status: string;
+  base_upload_id: number | null;
+  base_dataset_version: number;
+  bundle_sha256: string;
+  pos_source: string;
+  import_mode: string;
+  update_scope: string;
+  branch: string | null;
+  stock_date: string | null;
+  sales_coverage_start: string | null;
+  sales_coverage_end: string | null;
+  coverage_status: string;
+  readiness_status: string;
+  readiness_label: string;
+  observed_sales_days: number;
+  complete_months_count: number;
+  ready_skus_count: number;
+  bundle_status: string;
+  can_commit: boolean;
+  has_terms_file: boolean;
+  inventory_confirmed: boolean;
+  purchase_terms_confirmed: boolean;
+  short_history_fallback: boolean;
+  filenames_json: Record<string, unknown>;
+  import_summary_json: Record<string, unknown>;
+  blocking_conflicts: ImportPreviewConflictOut[];
+  warnings: string[];
+  reconciliation_issues_count: number;
+  reconciliation_issues_sample: Record<string, unknown>[];
+  will_pause_kiotviet_auto_sync: boolean;
+  will_cleanup_demo_data: boolean;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface ImportPreviewCommitRequest {
+  expected_dataset_version?: number;
+  expected_bundle_sha256?: string;
+  idempotency_key?: string;
+}
+
+export interface DatasetHistoryItemOut {
+  id: number;
+  store_id: number;
+  pos_source: string;
+  is_demo: boolean;
+  status: string;
+  import_mode: string;
+  update_scope: string;
+  branch: string | null;
+  stock_date: string | null;
+  sales_coverage_start: string | null;
+  sales_coverage_end: string | null;
+  coverage_status: string;
+  readiness_status: string;
+  is_active: boolean;
+  can_activate: boolean;
+  filenames_json: Record<string, unknown>;
+  import_summary_json: Record<string, unknown>;
+  warnings_json: unknown[];
+  reconciliation_issues_count: number;
+  created_at: string;
+}
+
+export interface DatasetRollbackOut {
+  ok: boolean;
+  active_upload_id: number;
+  previous_upload_id: number | null;
+  dataset_version: number;
+  pos_source: string;
+  already_active: boolean;
+  pos_auto_sync_paused: boolean;
+  open_po_review_count: number;
+  open_po_ids: number[];
+  warnings: string[];
+  message: string;
 }
 
 export function downloadDatasetTemplate(kind: DatasetTemplateKind): Promise<void> {
@@ -1109,6 +1226,114 @@ export function uploadDatasetFiles(params: {
     method: "POST",
     body: formData,
   });
+}
+
+export function previewDatasetImport(params: {
+  salesFile?: File | null;
+  stockFile?: File | null;
+  termsFile?: File | null;
+  posSource: string;
+  branch?: string;
+  stockDate?: string;
+  salesCoverageStart?: string;
+  salesCoverageEnd?: string;
+  columnMappings?: Record<string, Record<string, string>>;
+  importMode?: DatasetImportMode;
+  updateScope?: DatasetUpdateScope;
+  confirmBranchSwitch?: boolean;
+  confirmSourceSwitch?: boolean;
+  allowFullInvoiceReplacement?: boolean;
+}): Promise<ImportPreviewOut> {
+  const formData = new FormData();
+  if (params.salesFile) {
+    formData.append("sales_file", params.salesFile);
+  }
+  if (params.stockFile) {
+    formData.append("stock_file", params.stockFile);
+  }
+  if (params.termsFile) {
+    formData.append("terms_file", params.termsFile);
+  }
+  formData.append("pos_source", params.posSource);
+  if (params.branch?.trim()) {
+    formData.append("branch", params.branch.trim());
+  }
+  if (params.stockDate?.trim()) {
+    formData.append("stock_date", params.stockDate.trim());
+  }
+  if (params.salesCoverageStart?.trim()) {
+    formData.append("sales_coverage_start", params.salesCoverageStart.trim());
+  }
+  if (params.salesCoverageEnd?.trim()) {
+    formData.append("sales_coverage_end", params.salesCoverageEnd.trim());
+  }
+  if (params.columnMappings && Object.keys(params.columnMappings).length > 0) {
+    formData.append("column_mappings_json", JSON.stringify(params.columnMappings));
+  }
+  if (params.importMode) {
+    formData.append("import_mode", params.importMode);
+  }
+  if (params.updateScope) {
+    formData.append("update_scope", params.updateScope);
+  }
+  if (params.confirmBranchSwitch) {
+    formData.append("confirm_branch_switch", "true");
+  }
+  if (params.confirmSourceSwitch) {
+    formData.append("confirm_source_switch", "true");
+  }
+  if (params.allowFullInvoiceReplacement) {
+    formData.append("allow_full_invoice_replacement", "true");
+  }
+  return apiRequest<ImportPreviewOut>("/api/v1/datasets/preview", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function commitDatasetPreview(
+  previewId: string,
+  payload?: ImportPreviewCommitRequest,
+  idempotencyKey?: string
+): Promise<DatasetUploadActionOut> {
+  const headers: Record<string, string> = {};
+  if (idempotencyKey?.trim()) {
+    headers["Idempotency-Key"] = idempotencyKey.trim();
+  }
+  return apiRequest<DatasetUploadActionOut>(
+    `/api/v1/datasets/preview/${encodeURIComponent(previewId)}/commit`,
+    {
+      method: "POST",
+      headers,
+      body: payload ? JSON.stringify(payload) : undefined,
+    }
+  );
+}
+
+export function downloadPreviewReport(previewId: string): Promise<void> {
+  return downloadApiFile(
+    `/api/v1/datasets/preview/${encodeURIComponent(previewId)}/report`,
+    `retailpilot_kiem_tra_${previewId.slice(0, 8)}.xlsx`
+  );
+}
+
+export function listDatasetHistory(): Promise<DatasetHistoryItemOut[]> {
+  return apiRequest<DatasetHistoryItemOut[]>("/api/v1/datasets/history", {
+    method: "GET",
+  });
+}
+
+export function activateDatasetVersion(uploadId: number): Promise<DatasetRollbackOut> {
+  return apiRequest<DatasetRollbackOut>(`/api/v1/datasets/${uploadId}/activate`, {
+    method: "POST",
+  });
+}
+
+export function downloadUploadErrorReport(uploadId: number): Promise<void> {
+  return downloadApiFile(
+    `/api/v1/datasets/${uploadId}/error-report`,
+    `retailpilot_bao_cao_loi_${uploadId}.xlsx`
+  );
 }
 
 export function listDatasets(): Promise<DatasetUploadOut[]> {
@@ -1240,6 +1465,10 @@ export interface ForecastReliabilityOut {
   date_max?: string | null;
   updated_at?: string | null;
   model_breakdown?: ForecastModelBreakdownOut[];
+  readiness_status?: string;
+  readiness_label?: string;
+  coverage_status?: string;
+  observed_sales_days?: number;
 }
 
 export interface ForecastScenarioSummaryOut {

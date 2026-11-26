@@ -542,7 +542,7 @@ describe("Task 4: KiotViet-First API Types, 3-Step Onboarding, Quick Sync & Demo
     await waitFor(() => {
       expect(screen.getByText("Nội dung mẫu")).toBeInTheDocument();
     });
-    const connectLink = screen.getByRole("link", { name: /Kết nối KiotViet →/i });
+    const connectLink = screen.getByRole("link", { name: /^Kết nối KiotViet$/i });
     expect(connectLink).toHaveAttribute("href", "/app/connect");
     unmount();
 
@@ -746,7 +746,7 @@ describe("Task 4: KiotViet-First API Types, 3-Step Onboarding, Quick Sync & Demo
 
     await waitFor(() => {
       expect(
-        screen.getByText(/Chỉ chủ cửa hàng mới kết nối được KiotViet/i)
+        screen.getByText(/Chỉ chủ cửa hàng mới thay đổi được nguồn dữ liệu/i)
       ).toBeInTheDocument();
     });
   });

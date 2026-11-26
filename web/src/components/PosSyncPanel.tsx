@@ -41,6 +41,7 @@ const INVALIDATE_KEYS = [
   ["orders-optimize"],
   ["orders-list"],
   ["uploads-list"],
+  ["dataset-history"],
   ["pos-sync-config"],
 ] as const;
 

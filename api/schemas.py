@@ -201,6 +201,22 @@ class PosSyncSummaryOut(BaseModel):
     last_sync_status: str | None = None
 
 
+class ActiveDatasetSummaryOut(BaseModel):
+    """Summary of the store's currently active real dataset upload."""
+
+    upload_id: int
+    pos_source: str
+    import_mode: str = "replace_all"
+    update_scope: str = "all"
+    branch: str | None = None
+    stock_date: str | None = None
+    sales_coverage_start: str | None = None
+    sales_coverage_end: str | None = None
+    coverage_status: str = "insufficient"
+    readiness_status: str = "insufficient"
+    created_at: datetime
+
+
 class StoreOut(BaseModel):
     """Tenant store workspace DTO."""
 
@@ -220,9 +236,11 @@ class StoreOut(BaseModel):
     morning_digest_hour_vn: int = 7
     morning_digest_last_sent_date: str | None = None
     active_upload_id: int | None
+    dataset_version: int = 1
     is_demo_mode: bool
     created_at: datetime
     pos_sync_summary: PosSyncSummaryOut | None = None
+    active_dataset_summary: ActiveDatasetSummaryOut | None = None
 
 
 class MorningDigestPreviewOut(BaseModel):
@@ -609,8 +627,15 @@ class DatasetUploadOut(BaseModel):
     purchase_terms_confirmed: bool
     reconciliation_issues_json: list[Any]
     warnings_json: list[Any]
+    import_mode: str = "replace_all"
+    import_summary_json: dict[str, Any] = Field(default_factory=dict)
     branch: str | None
     stock_date: str | None
+    update_scope: str = "all"
+    sales_coverage_start: str | None = None
+    sales_coverage_end: str | None = None
+    coverage_status: str = "insufficient"
+    readiness_status: str = "insufficient"
     created_at: datetime
 
 
@@ -619,8 +644,98 @@ class DatasetUploadActionOut(DatasetUploadOut):
 
     active_upload_id: int | None = None
     is_demo_mode: bool = False
+    dataset_version: int = 1
+    pos_auto_sync_paused: bool = False
     ready_skus_count: int = 0
     short_history_fallback: bool = False
+
+
+class ImportPreviewOut(BaseModel):
+    """Staged preview session summary returned before explicit user commit."""
+
+    preview_id: str
+    status: str
+    base_upload_id: int | None = None
+    base_dataset_version: int
+    bundle_sha256: str
+    pos_source: str
+    import_mode: str
+    update_scope: str
+    branch: str | None = None
+    stock_date: str | None = None
+    sales_coverage_start: str | None = None
+    sales_coverage_end: str | None = None
+    coverage_status: str = "insufficient"
+    readiness_status: str = "insufficient"
+    readiness_label: str = ""
+    observed_sales_days: int = 0
+    complete_months_count: int = 0
+    ready_skus_count: int = 0
+    bundle_status: str = "needs_fix"
+    can_commit: bool = False
+    has_terms_file: bool = False
+    inventory_confirmed: bool = False
+    purchase_terms_confirmed: bool = False
+    short_history_fallback: bool = False
+    filenames_json: dict[str, Any] = Field(default_factory=dict)
+    import_summary_json: dict[str, Any] = Field(default_factory=dict)
+    blocking_conflicts: list[dict[str, Any]] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    reconciliation_issues_count: int = 0
+    reconciliation_issues_sample: list[dict[str, Any]] = Field(default_factory=list)
+    will_pause_kiotviet_auto_sync: bool = False
+    will_cleanup_demo_data: bool = False
+    expires_at: datetime
+    created_at: datetime
+
+
+class ImportPreviewCommitRequest(BaseModel):
+    """Optimistic concurrency and idempotency payload for committing a staged preview."""
+
+    expected_dataset_version: int | None = None
+    expected_bundle_sha256: str | None = None
+    idempotency_key: str | None = None
+
+
+class DatasetHistoryItemOut(BaseModel):
+    """Dataset version history item eligible for rollback inspection."""
+
+    id: int
+    store_id: int
+    pos_source: str
+    is_demo: bool
+    status: str
+    import_mode: str = "replace_all"
+    update_scope: str = "all"
+    branch: str | None = None
+    stock_date: str | None = None
+    sales_coverage_start: str | None = None
+    sales_coverage_end: str | None = None
+    coverage_status: str = "insufficient"
+    readiness_status: str = "insufficient"
+    is_active: bool = False
+    can_activate: bool = False
+    filenames_json: dict[str, Any] = Field(default_factory=dict)
+    import_summary_json: dict[str, Any] = Field(default_factory=dict)
+    warnings_json: list[Any] = Field(default_factory=list)
+    reconciliation_issues_count: int = 0
+    created_at: datetime
+
+
+class DatasetRollbackOut(BaseModel):
+    """Safe rollback activation response flagging any open POs needing review."""
+
+    ok: bool = True
+    active_upload_id: int
+    previous_upload_id: int | None = None
+    dataset_version: int
+    pos_source: str
+    already_active: bool = False
+    pos_auto_sync_paused: bool = False
+    open_po_review_count: int = 0
+    open_po_ids: list[int] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    message: str
 
 
 class DashboardReorderItem(BaseModel):
@@ -831,6 +946,10 @@ class ForecastReliabilityOut(BaseModel):
     date_max: str | None = None
     updated_at: datetime | None = None
     model_breakdown: list[ForecastModelBreakdownOut] = Field(default_factory=list)
+    readiness_status: str = "insufficient"
+    readiness_label: str = ""
+    coverage_status: str = "insufficient"
+    observed_sales_days: int = 0
 
 
 class ForecastScenarioSummaryOut(BaseModel):

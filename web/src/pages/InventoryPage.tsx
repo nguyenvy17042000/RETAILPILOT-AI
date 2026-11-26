@@ -482,7 +482,7 @@ export function InventoryPage() {
       {!hasDataset ? (
         <NoDatasetCard
           title="Chưa có danh sách tồn kho"
-          description="Kết nối trực tiếp gian hàng KiotViet để theo dõi hàng sắp hết, hàng tồn nhiều và số ngày đủ bán cho từng mặt hàng."
+          description="Kết nối KiotViet hoặc tải tệp Excel / CSV bán hàng để theo dõi hàng sắp hết, hàng tồn nhiều và số ngày đủ bán cho từng mặt hàng."
         />
       ) : inventoryQuery.isLoading && !data ? (
         <InventorySkeleton />

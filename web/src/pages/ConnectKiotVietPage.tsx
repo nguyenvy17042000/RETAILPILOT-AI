@@ -507,9 +507,18 @@ export function ConnectKiotVietPage() {
     }
   };
 
+  const rawScope = searchParams.get("scope");
+  const initialScope =
+    rawScope === "sales_only" ||
+    rawScope === "stock_only" ||
+    rawScope === "terms_only" ||
+    rawScope === "all"
+      ? rawScope
+      : "all";
+
   const headerTitle =
     activeTab === "upload"
-      ? "Tải dữ liệu bán hàng từ Excel / CSV"
+      ? "Thêm dữ liệu cửa hàng"
       : step === 1
         ? "Kết nối gian hàng KiotViet"
         : step === 2
@@ -522,7 +531,7 @@ export function ConnectKiotVietPage() {
 
   const headerSubtitle =
     activeTab === "upload"
-      ? "Dành cho cửa hàng dùng Sapo, MISA eShop, Sổ Bán Hàng, phần mềm khác hoặc tự ghi sổ Excel."
+      ? "Tải file xuất từ Sapo, MISA eShop, Sổ Bán Hàng, iPOS, KiotViet hoặc tệp Excel / CSV của bạn."
       : step === 1
         ? "Thiết lập một lần để tự động cập nhật dữ liệu cửa hàng."
         : step === 2
@@ -590,11 +599,11 @@ export function ConnectKiotVietPage() {
               </div>
               <div className="space-y-1.5">
                 <h1 className="text-xl font-semibold text-[#111C16]">
-                  Chỉ chủ cửa hàng mới kết nối được KiotViet
+                  Chỉ chủ cửa hàng mới thay đổi được nguồn dữ liệu
                 </h1>
                 <p className="text-sm text-[#526058] leading-relaxed max-w-[460px] mx-auto">
                   Tài khoản nhân viên không có quyền thay đổi kết nối KiotViet hoặc tải lên bộ dữ
-                  liệu mới. Vui lòng nhờ chủ cửa hàng thực hiện bước kết nối ban đầu.
+                  liệu mới. Vui lòng nhờ chủ cửa hàng thực hiện thao tác này.
                 </p>
               </div>
               <Link
@@ -714,7 +723,7 @@ export function ConnectKiotVietPage() {
               {/* Step / Tab Body */}
               <div className="p-5 sm:p-8 space-y-6">
                 {activeTab === "upload" ? (
-                  <ExcelDatasetUploadPanel />
+                  <ExcelDatasetUploadPanel initialScope={initialScope} />
                 ) : (
                   <>
                     {step === 1 && (

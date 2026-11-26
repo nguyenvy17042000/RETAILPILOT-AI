@@ -13,6 +13,7 @@ const DEMO_EXIT_INVALIDATE_KEYS = [
   ["orders-optimize"],
   ["orders-list"],
   ["uploads-list"],
+  ["dataset-history"],
   ["pos-sync-config"],
   ["store-onboarding"],
 ] as const;
@@ -78,13 +79,13 @@ export function DemoModeBanner() {
               to="/app/connect"
               className="min-h-[30px] px-2.5 rounded-[7px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-xs font-semibold whitespace-nowrap inline-flex items-center transition-colors"
             >
-              Kết nối KiotViet ngay →
+              Kết nối KiotViet
             </Link>
             <Link
               to="/app/connect?tab=upload"
-              className="min-h-[30px] px-2.5 rounded-[7px] border border-[#C6DFD2] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] text-xs font-semibold whitespace-nowrap inline-flex items-center transition-colors"
+              className="min-h-[30px] px-2.5 rounded-[7px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-xs font-semibold whitespace-nowrap inline-flex items-center transition-colors"
             >
-              Tải file Excel / CSV
+              Tải dữ liệu Excel / CSV
             </Link>
             <button
               type="button"

@@ -93,13 +93,17 @@ def standalone_grocery_files() -> dict[str, tuple[str, bytes]]:
 
 
 @pytest.fixture()
-def auth_headers_factory(client: TestClient) -> Callable[..., dict[str, str]]:
+def auth_headers_factory(app, client: TestClient) -> Callable[..., dict[str, str]]:
+    from api.models import User, utcnow
+
     def _create_user_headers(
         identifier: str,
         store_name: str = "Tiệm tạp hóa Mẫu",
         password: str = "Password123!",
         full_name: str = "Chủ tiệm",
         business_type: str = "grocery",
+        *,
+        verify_email: bool = True,
     ) -> dict[str, str]:
         reg_email = identifier if "@" in identifier else f"{identifier}@test.retailpilot.vn"
         resp = client.post(
@@ -113,6 +117,17 @@ def auth_headers_factory(client: TestClient) -> Callable[..., dict[str, str]]:
             },
         )
         assert resp.status_code == 201, resp.text
+        if verify_email:
+            session = app.state.session_factory()
+            try:
+                user = session.query(User).filter(User.identifier == reg_email).first()
+                if user is not None and not bool(user.email_verified):
+                    user.email_verified = True
+                    user.email_verified_at = utcnow()
+                    session.add(user)
+                    session.commit()
+            finally:
+                session.close()
         token = resp.json()["access_token"]
         return {"Authorization": f"Bearer {token}"}
 

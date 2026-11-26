@@ -7,7 +7,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AppShell } from "../components/AppShell";
 import { NoDatasetCard } from "../components/NoDatasetCard";
-import type { AuthMeResponse, DatasetUploadActionOut, HeaderInspectOut } from "../lib/api";
+import type {
+  AuthMeResponse,
+  DatasetUploadActionOut,
+  HeaderInspectOut,
+  ImportPreviewOut,
+} from "../lib/api";
 import { AuthProvider } from "../lib/auth";
 import { NotificationProvider } from "../lib/notifications";
 import { WorkspaceProvider } from "../lib/workspace";
@@ -80,10 +85,11 @@ afterEach(() => {
 });
 
 describe("Mức 1: Non-KiotViet Excel/CSV Upload, Sample Templates & Preview", () => {
-  it("ConnectKiotVietPage?tab=upload renders 3 sample templates, ZIP bundle, interactive column preview, column mapping, and upload", async () => {
+  it("ConnectKiotVietPage?tab=upload renders 3-step wizard, 3 sample templates, ZIP bundle, column mapping, preview & commit", async () => {
     let meState = makeMe({ active_upload_id: null, is_demo_mode: false });
     const downloadedUrls: string[] = [];
-    let uploadedFormData: FormData | null = null;
+    let previewFormData: FormData | null = null;
+    const commitPayloads: Array<{ body: Record<string, unknown>; idempotencyKey: string | null }> = [];
 
     const salesInspectUnknown: HeaderInspectOut = {
       filename: "custom_sales.xlsx",
@@ -131,6 +137,47 @@ describe("Mức 1: Non-KiotViet Excel/CSV Upload, Sample Templates & Preview", (
       needs_mapping: false,
     };
 
+    const previewResp: ImportPreviewOut = {
+      preview_id: "preview-901",
+      status: "staged",
+      base_upload_id: null,
+      base_dataset_version: 1,
+      bundle_sha256: "sha256-bundle-901",
+      pos_source: "excel",
+      import_mode: "merge_history",
+      update_scope: "all",
+      branch: "Cửa hàng chính",
+      stock_date: "2026-11-26",
+      sales_coverage_start: null,
+      sales_coverage_end: null,
+      coverage_status: "observed_span_complete",
+      readiness_status: "short_history",
+      readiness_label: "Ước tính ngắn ngày",
+      observed_sales_days: 18,
+      complete_months_count: 0,
+      ready_skus_count: 6,
+      bundle_status: "ready",
+      can_commit: true,
+      has_terms_file: false,
+      inventory_confirmed: true,
+      purchase_terms_confirmed: false,
+      short_history_fallback: true,
+      filenames_json: { sales: "custom_sales.xlsx", stock: "stock.xlsx" },
+      import_summary_json: {
+        new_invoice_count: 24,
+        new_row_count: 42,
+        duplicate_unchanged_rows: 0,
+      },
+      blocking_conflicts: [],
+      warnings: [],
+      reconciliation_issues_count: 0,
+      reconciliation_issues_sample: [],
+      will_pause_kiotviet_auto_sync: false,
+      will_cleanup_demo_data: false,
+      created_at: "2026-11-26T10:00:00Z",
+      expires_at: "2026-11-27T10:00:00Z",
+    };
+
     const uploadActionResp: DatasetUploadActionOut = {
       id: 301,
       store_id: 10,
@@ -175,8 +222,16 @@ describe("Mức 1: Non-KiotViet Excel/CSV Upload, Sample Templates & Preview", (
         const kind = String(fd.get("kind"));
         return jsonResponse(kind === "stock" ? stockInspectOk : salesInspectUnknown, 200);
       }
-      if (parsed.pathname === "/api/v1/datasets/upload" && init?.method === "POST") {
-        uploadedFormData = init.body as FormData;
+      if (parsed.pathname === "/api/v1/datasets/preview" && init?.method === "POST") {
+        previewFormData = init.body as FormData;
+        return jsonResponse(previewResp, 200);
+      }
+      if (parsed.pathname === "/api/v1/datasets/preview/preview-901/commit" && init?.method === "POST") {
+        const headers = new Headers(init.headers);
+        commitPayloads.push({
+          body: JSON.parse(String(init.body || "{}")) as Record<string, unknown>,
+          idempotencyKey: headers.get("Idempotency-Key"),
+        });
         meState = makeMe({ active_upload_id: 301, pos_source: "excel", is_demo_mode: false });
         meState.subscription = { ...meState.subscription!, status: "trialing" };
         return jsonResponse(uploadActionResp, 200);
@@ -202,11 +257,15 @@ describe("Mức 1: Non-KiotViet Excel/CSV Upload, Sample Templates & Preview", (
 
     await waitFor(() => {
       expect(
-        screen.getByRole("heading", { name: /Tải dữ liệu bán hàng từ Excel \/ CSV/i })
+        screen.getByRole("heading", { name: /Thêm dữ liệu cửa hàng/i })
       ).toBeInTheDocument();
     });
 
-    // Template download buttons & bundle ZIP button rendered
+    const user = userEvent.setup();
+    expect(screen.getByRole("heading", { name: /Bạn lấy dữ liệu từ đâu\?/i })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Tiếp tục/i }));
+
+    // Template download buttons & bundle ZIP button rendered in Step 2
     expect(screen.getByRole("button", { name: /Tải trọn bộ 3 file mẫu/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Tải mẫu Lịch sử bán hàng/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Tải mẫu Tồn kho hiện tại/i })).toBeInTheDocument();
@@ -216,7 +275,6 @@ describe("Mức 1: Non-KiotViet Excel/CSV Upload, Sample Templates & Preview", (
     expect(screen.getByRole("columnheader", { name: /Ngày giao dịch/i })).toBeInTheDocument();
     expect(screen.getByText("HH001")).toBeInTheDocument();
 
-    const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: /Xem cột mẫu Tồn kho hiện tại/i }));
     expect(screen.getByRole("columnheader", { name: /Tồn kho hiện tại/i })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Xem cột mẫu Giá nhập & Nhà cung cấp/i }));
@@ -228,7 +286,7 @@ describe("Mức 1: Non-KiotViet Excel/CSV Upload, Sample Templates & Preview", (
       expect(downloadedUrls).toContain("/api/v1/datasets/templates-bundle");
     });
 
-    // Upload files & trigger inspect + column mapping + submit
+    // Upload files & trigger inspect + column mapping + preview + commit
     const salesInput = document.querySelector('input[id$="-file-sales"]') as HTMLInputElement;
     const stockInput = document.querySelector('input[id$="-file-stock"]') as HTMLInputElement;
     expect(salesInput).not.toBeNull();
@@ -249,8 +307,8 @@ describe("Mức 1: Non-KiotViet Excel/CSV Upload, Sample Templates & Preview", (
     });
     expect(screen.getByText(/Đã khớp đủ cột chuẩn/i)).toBeInTheDocument();
 
-    const submitBtn = screen.getByRole("button", { name: /Tải lên & Phân tích dữ liệu/i });
-    expect(submitBtn).toBeDisabled();
+    const previewBtn = screen.getByRole("button", { name: /Kiểm tra dữ liệu/i });
+    expect(previewBtn).toBeDisabled();
 
     // Map missing "Ngày bán" to "col_ngay"
     const ngayBanSelect = document.querySelector(
@@ -260,15 +318,25 @@ describe("Mức 1: Non-KiotViet Excel/CSV Upload, Sample Templates & Preview", (
     await user.selectOptions(ngayBanSelect, "col_ngay");
 
     await waitFor(() => {
-      expect(submitBtn).toBeEnabled();
+      expect(previewBtn).toBeEnabled();
     });
 
-    await user.click(submitBtn);
+    await user.click(previewBtn);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("heading", { name: /Kiểm tra dữ liệu trước khi cập nhật/i })
+      ).toBeInTheDocument();
+    });
+    expect(previewFormData).not.toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /Xác nhận cập nhật/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/mặt hàng sẵn sàng/i)).toBeInTheDocument();
     });
-    expect(uploadedFormData).not.toBeNull();
+    expect(commitPayloads).toHaveLength(1);
+    expect(commitPayloads[0].idempotencyKey).toBeTruthy();
     expect(screen.getByRole("link", { name: /Xem kết quả phân tích/i })).toHaveAttribute("href", "/app");
   });
 
@@ -294,9 +362,9 @@ describe("Mức 1: Non-KiotViet Excel/CSV Upload, Sample Templates & Preview", (
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: /Kết nối KiotViet ngay/i })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /^Kết nối KiotViet$/i })).toBeInTheDocument();
     });
-    const excelLink = screen.getByRole("link", { name: /Tải file Excel \/ CSV/i });
+    const excelLink = screen.getByRole("link", { name: /Tải dữ liệu bán hàng/i });
     expect(excelLink).toHaveAttribute("href", "/app/connect?tab=upload");
   });
 
@@ -339,8 +407,8 @@ describe("Mức 1: Non-KiotViet Excel/CSV Upload, Sample Templates & Preview", (
     await waitFor(() => {
       expect(screen.getByText("Nội dung Sapo Excel")).toBeInTheDocument();
     });
-    const updateLink = screen.getByRole("link", { name: /Excel \/ CSV · Cập nhật/i });
+    const updateLink = screen.getByRole("link", { name: /Sapo \(Excel\/CSV\) · Cập nhật/i });
     expect(updateLink).toHaveAttribute("href", "/app/connect?tab=upload");
-    expect(screen.queryByRole("link", { name: /Kết nối KiotViet →/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Thêm dữ liệu →/i })).not.toBeInTheDocument();
   });
 });

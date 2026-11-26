@@ -263,7 +263,7 @@ describe("Commercial SaaS Features (Phases 1-3, Single-Branch)", () => {
     // 1. Always-open KiotViet Sync hub runs fast sync directly (no Sapo, no Staff tab)
     const settingsAside = await screen.findByLabelText("Điều hướng cài đặt tài khoản");
     await waitFor(() => {
-      expect(within(settingsAside).getByRole("button", { name: "Kết nối KiotViet" })).toBeInTheDocument();
+      expect(within(settingsAside).getByRole("button", { name: "Nguồn dữ liệu" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Đồng bộ ngay" })).toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: "Nhân viên & Bảo mật" })).not.toBeInTheDocument();

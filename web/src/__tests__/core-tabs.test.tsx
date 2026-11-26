@@ -773,11 +773,11 @@ describe("Task 7: Core Tabs (Home, Inventory, Forecast)", () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole("heading", { name: /Kết nối KiotViet để bắt đầu nhận gợi ý nhập hàng/i })
+        screen.getByRole("heading", { name: /Chào mừng bạn đến với RetailPilot AI/i })
       ).toBeInTheDocument();
     });
 
-    const connectLink = screen.getByRole("link", { name: /Kết nối KiotViet ngay/i });
+    const connectLink = screen.getByRole("link", { name: /^Kết nối KiotViet$/i });
     expect(connectLink).toHaveAttribute("href", "/app/connect");
     expect(summarySpy).not.toHaveBeenCalled();
     expect(screen.queryByRole("region", { name: "Chốt đơn nhanh" })).not.toBeInTheDocument();

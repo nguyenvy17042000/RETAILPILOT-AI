@@ -81,15 +81,15 @@ def _ensure_columns(engine: Engine, table_name: str, additions: list[tuple[str, 
     missing = [(col, ddl) for col, ddl in additions if col not in existing]
     if not missing:
         return
+    is_pg = engine.dialect.name.startswith("postgres")
+    add_clause = "ADD COLUMN IF NOT EXISTS" if is_pg else "ADD COLUMN"
     with engine.begin() as conn:
         for col, ddl in missing:
-            conn.execute(text(f"ALTER TABLE {table_name} ADD COLUMN {col} {ddl}"))
+            conn.execute(text(f"ALTER TABLE {table_name} {add_clause} {col} {ddl}"))
 
 
-def init_db(engine: Engine) -> None:
-    """Register all ORM models, create missing tables, and apply safe additive column migrations."""
-    import api.models  # noqa: F401
-
+def _run_schema_init(engine: Engine) -> None:
+    """Create missing tables and apply safe additive column migrations."""
     Base.metadata.create_all(bind=engine)
 
     is_pg = engine.dialect.name.startswith("postgres")
@@ -107,6 +107,7 @@ def init_db(engine: Engine) -> None:
             ("morning_digest_hour_vn", "INTEGER NOT NULL DEFAULT 7"),
             ("morning_digest_last_sent_date", "VARCHAR(16)"),
             ("onboarding_dismissed_at", ts_type),
+            ("dataset_version", "INTEGER NOT NULL DEFAULT 1"),
         ],
     )
     _ensure_columns(
@@ -198,6 +199,19 @@ def init_db(engine: Engine) -> None:
     )
     _ensure_columns(
         engine,
+        "dataset_uploads",
+        [
+            ("import_mode", "VARCHAR(32) NOT NULL DEFAULT 'replace_all'"),
+            ("import_summary_json", f"JSON NOT NULL DEFAULT {json_obj_default}"),
+            ("update_scope", "VARCHAR(32) NOT NULL DEFAULT 'all'"),
+            ("sales_coverage_start", "VARCHAR(32)"),
+            ("sales_coverage_end", "VARCHAR(32)"),
+            ("coverage_status", "VARCHAR(32) NOT NULL DEFAULT 'insufficient'"),
+            ("readiness_status", "VARCHAR(32) NOT NULL DEFAULT 'insufficient'"),
+        ],
+    )
+    _ensure_columns(
+        engine,
         "payment_transactions",
         [
             ("payment_order_id", "INTEGER"),
@@ -206,6 +220,21 @@ def init_db(engine: Engine) -> None:
             ("period_end", ts_type),
         ],
     )
+
+
+def init_db(engine: Engine) -> None:
+    """Register all ORM models and synchronize schema safely across concurrent workers."""
+    import api.models  # noqa: F401
+
+    if engine.dialect.name.startswith("postgres"):
+        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as lock_conn:
+            lock_conn.execute(text("SELECT pg_advisory_lock(7842102)"))
+            try:
+                _run_schema_init(engine)
+            finally:
+                lock_conn.execute(text("SELECT pg_advisory_unlock(7842102)"))
+    else:
+        _run_schema_init(engine)
 
 
 def get_db(request: Request) -> Generator[Session, None, None]:

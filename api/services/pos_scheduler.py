@@ -1,7 +1,7 @@
 """Shared POS sync executor and automated nightly scheduler (UTC+7 Vietnam time)."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import logging
 import math
 from pathlib import Path
@@ -30,8 +30,8 @@ from api.models import (
     User,
     utcnow,
 )
-from api.routers.datasets import _build_snapshot_from_bundle
 from api.schemas import PosSyncRunResponse, SyncDiagnosticsOut
+from api.services.dataset_import_service import build_snapshot_from_dict, purge_expired_previews
 from api.services.engine_adapter import run_upload_analysis
 from api.services.pos_adapters import normalize_pos_file
 from api.services.pos_sync_progress import (
@@ -43,6 +43,7 @@ from api.services.pos_sync_progress import (
 )
 from api.services.pos_sync_service import (
     KIOTVIET_API_BASE,
+    KIOTVIET_INITIAL_BACKFILL_DAYS,
     _generate_local_test_pos_bundle,
     _kiotviet_get_json,
     _kiotviet_get_token,
@@ -160,6 +161,11 @@ def activate_store_demo_dataset(
         warnings_json=bundle.warnings,
         branch=bundle.branch,
         stock_date=bundle.stock_date,
+        update_scope="all",
+        sales_coverage_start=bundle.sales_coverage_start,
+        sales_coverage_end=bundle.sales_coverage_end,
+        coverage_status=bundle.coverage_status,
+        readiness_status=bundle.readiness_status,
         created_at=now,
     )
     db.add(upload)
@@ -171,9 +177,17 @@ def activate_store_demo_dataset(
         upload_id=upload.id,
         files=disk_files,
     )
-    db.add(_build_snapshot_from_bundle(store.id, upload.id, bundle))
+    db.add(
+        build_snapshot_from_dict(
+            store.id,
+            upload.id,
+            bundle.snapshot_dict,
+            short_history_fallback=bundle.short_history_fallback,
+        )
+    )
 
     store.active_upload_id = upload.id
+    store.dataset_version = int(store.dataset_version or 1) + 1
     store.pos_source = "kiotviet"
     store.is_demo_mode = True
     db.add(store)
@@ -584,7 +598,44 @@ def execute_store_pos_sync(
         )
 
         advance_sync_stage(store.id, "forecast")
-        bundle = run_upload_analysis(norm_sales, norm_stock, terms_file=norm_terms)
+        pos_cov_start: str | None = None
+        pos_cov_end: str | None = None
+        if not conn.use_test_mode and mode != "test" and not diagnostics_out.get("data_truncated"):
+            try:
+                from src.cleaner import ingest_files as _ingest_for_dates
+
+                quick_ds = _ingest_for_dates(norm_sales, keep_suspected_duplicates=True)
+                if not quick_ds.clean_df.empty:
+                    earliest_s = str(quick_ds.clean_df["date"].min())
+                    latest_s = str(quick_ds.clean_df["date"].max())
+                    today_iso = date.today().isoformat()
+                    pos_cov_end = today_iso if today_iso >= latest_s else latest_s
+                    if used_incremental:
+                        prior_up = (
+                            db.scalar(select(DatasetUpload).where(DatasetUpload.id == store.active_upload_id))
+                            if store.active_upload_id is not None
+                            else None
+                        )
+                        if (
+                            prior_up is not None
+                            and not prior_up.is_demo
+                            and prior_up.sales_coverage_start
+                            and prior_up.sales_coverage_start <= earliest_s
+                        ):
+                            pos_cov_start = prior_up.sales_coverage_start
+                    else:
+                        backfill_start = (date.today() - timedelta(days=KIOTVIET_INITIAL_BACKFILL_DAYS)).isoformat()
+                        pos_cov_start = backfill_start if backfill_start <= earliest_s else earliest_s
+            except Exception as cov_exc:
+                logger.debug("Skipping verified POS coverage derivation for store_id=%s: %s", store.id, cov_exc)
+
+        bundle = run_upload_analysis(
+            norm_sales,
+            norm_stock,
+            terms_file=norm_terms,
+            sales_coverage_start=pos_cov_start,
+            sales_coverage_end=pos_cov_end,
+        )
 
         forecast_payload = bundle.snapshot_dict.get("forecast") or {}
         if diagnostics_out:
@@ -612,8 +663,14 @@ def execute_store_pos_sync(
             purchase_terms_confirmed=bundle.purchase_terms_confirmed,
             reconciliation_issues_json=bundle.reconciliation_issues,
             warnings_json=bundle.warnings,
+            import_mode="pos_sync",
             branch=bundle.branch,
             stock_date=bundle.stock_date,
+            update_scope="all",
+            sales_coverage_start=bundle.sales_coverage_start,
+            sales_coverage_end=bundle.sales_coverage_end,
+            coverage_status=bundle.coverage_status,
+            readiness_status=bundle.readiness_status,
             created_at=now,
         )
         db.add(upload)
@@ -625,10 +682,18 @@ def execute_store_pos_sync(
             upload_id=upload.id,
             files=disk_files,
         )
-        db.add(_build_snapshot_from_bundle(store.id, upload.id, bundle))
+        db.add(
+            build_snapshot_from_dict(
+                store.id,
+                upload.id,
+                bundle.snapshot_dict,
+                short_history_fallback=bundle.short_history_fallback,
+            )
+        )
 
         if bundle.status == "ready":
             store.active_upload_id = upload.id
+            store.dataset_version = int(store.dataset_version or 1) + 1
             store.pos_source = conn.provider
             store.is_demo_mode = False
             db.add(store)
@@ -1413,6 +1478,21 @@ class PosSyncScheduler:
                         pass
                     tick_errors.append(f"notification_cleanup: {notif_exc}")
                     logger.warning("Notification cleanup scheduler tick error: %s", notif_exc)
+                try:
+                    purged_previews = purge_expired_previews(db=db, settings=self._settings)
+                    tick_summary["previews_purged"] = int(purged_previews)
+                    if purged_previews:
+                        logger.info(
+                            "Preview cleanup tick: purged=%d expired preview sessions",
+                            purged_previews,
+                        )
+                except Exception as prev_exc:
+                    try:
+                        db.rollback()
+                    except Exception:
+                        pass
+                    tick_errors.append(f"preview_cleanup: {prev_exc}")
+                    logger.warning("Preview cleanup scheduler tick error: %s", prev_exc)
             except Exception as exc:
                 try:
                     db.rollback()

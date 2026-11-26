@@ -21,6 +21,7 @@ from src.optimizer import (
     solve_ortools_mip,
 )
 from src.planning_inputs import InputReconciliation, stock_matches_sales_cutoff
+from src.spreadsheet_security import sanitize_dataframe_for_export
 
 
 @dataclass
@@ -306,10 +307,16 @@ def export_order_excel_bytes(
         ("Tổng đơn vị thiếu", result.kpis["total_unmet"]),
     ], columns=["Chỉ tiêu", "Giá trị"])
 
+    safe_kpi_df = sanitize_dataframe_for_export(kpi_df, text_columns={"Chỉ tiêu"})
+    safe_order_df = sanitize_dataframe_for_export(
+        order_df,
+        text_columns={"Mã hàng", "Tên sản phẩm", "Đơn vị", "Nguồn giá nhập"},
+    )
+
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as writer:
-        kpi_df.to_excel(writer, sheet_name="Tong_hop_don_nhap", index=False)
-        order_df.to_excel(writer, sheet_name="Chi_tiet_SKU", index=False)
+        safe_kpi_df.to_excel(writer, sheet_name="Tong_hop_don_nhap", index=False)
+        safe_order_df.to_excel(writer, sheet_name="Chi_tiet_SKU", index=False)
     return buf.getvalue()
 
 
@@ -335,7 +342,11 @@ def export_order_csv_bytes(
         approved_by_user=approved_by_user,
     )
     df["solver_status"] = result.solver_status
-    return df.to_csv(index=False).encode("utf-8-sig")
+    safe_df = sanitize_dataframe_for_export(
+        df,
+        text_columns={"sku", "product_name", "unit", "cost_source", "approval_status", "solver_status"},
+    )
+    return safe_df.to_csv(index=False).encode("utf-8-sig")
 
 
 def build_audit_payload(

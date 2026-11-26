@@ -30,6 +30,8 @@ import { RefundRequestModal } from "../components/billing/RefundRequestModal";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { StoreRulesPanel } from "../components/copilot/StoreRulesPanel";
 import type { StoreMemoryCategory } from "../components/copilot/types";
+import { DataSourceCard } from "../components/DataSourceCard";
+import { DatasetVersionHistoryCard } from "../components/DatasetVersionHistoryCard";
 import { ExcelDatasetUploadPanel } from "../components/ExcelDatasetUploadPanel";
 import { MorningDigestSettingsCard } from "../components/MorningDigestSettingsCard";
 import { PosSyncPanel } from "../components/PosSyncPanel";
@@ -44,7 +46,6 @@ import {
   ApiError,
   apiRequest,
   downloadApiFile,
-  formatPosSourceLabel,
   formatVnd,
   getStoredRiskLevel,
   setStoredRiskLevel,
@@ -336,11 +337,14 @@ export function AccountPage() {
 
   const tabRefs = useRef<Record<string, HTMLButtonElement | null>>({});
   useEffect(() => {
-    tabRefs.current[activeSection]?.scrollIntoView({
-      behavior: "smooth",
-      inline: "center",
-      block: "nearest",
-    });
+    const activeTabEl = tabRefs.current[activeSection];
+    if (activeTabEl && typeof activeTabEl.scrollIntoView === "function") {
+      activeTabEl.scrollIntoView({
+        behavior: "smooth",
+        inline: "center",
+        block: "nearest",
+      });
+    }
   }, [activeSection]);
 
   const rawSectionParam = (searchParams.get("section") || "").trim().toLowerCase();
@@ -381,12 +385,6 @@ export function AccountPage() {
     queryKey: ["pos-sync-config"],
     queryFn: () => apiRequest<PosSyncConfigOut>("/api/v1/pos-sync/config", { method: "GET" }),
     enabled: !isStaff,
-  });
-
-  const uploadsQuery = useQuery<DatasetUploadOut[]>({
-    queryKey: ["uploads-list"],
-    queryFn: () => apiRequest<DatasetUploadOut[]>("/api/v1/datasets", { method: "GET" }),
-    enabled: activeSection === "kiotviet",
   });
 
   const subscriptionQuery = useQuery<SubscriptionOut>({
@@ -539,8 +537,9 @@ export function AccountPage() {
 
   // Sync History & Manual Excel Panel UI State
   const [showAllSyncHistory, setShowAllSyncHistory] = useState(false);
-  const [snapshotsAccordionOpen, setSnapshotsAccordionOpen] = useState(false);
   const [excelPanelOpen, setExcelPanelOpen] = useState(false);
+  const [kiotvietPanelOpen, setKiotvietPanelOpen] = useState(false);
+  const uploadSectionRef = useRef<HTMLElement>(null);
 
   // AI Privacy Consent Modal State
   const [aiError, setAiError] = useState<string | null>(null);
@@ -561,6 +560,7 @@ export function AccountPage() {
   const isKiotVietConnected = Boolean(
     store?.pos_sync_summary?.connected || (posConfig?.has_credentials && !posConfig?.use_test_mode)
   );
+  const hasManualDataset = Boolean(store?.active_upload_id) && !Boolean(store?.is_demo_mode) && !isKiotVietConnected;
   const branchDisplay =
     posConfig?.branch_name || store?.pos_sync_summary?.branch_name || "Chi nhánh trung tâm";
   const roleLabel = isStaff ? "Nhân viên" : "Chủ cửa hàng";
@@ -785,7 +785,7 @@ export function AccountPage() {
       items: [
         {
           id: "kiotviet",
-          label: "Kết nối KiotViet",
+          label: "Nguồn dữ liệu",
           icon: Link2,
           badge: missingCostCount > 0 ? missingCostCount : undefined,
         },
@@ -812,7 +812,7 @@ export function AccountPage() {
           Cài đặt
         </h1>
         <p className="text-sm text-[#526058]">
-          Quản lý kết nối KiotViet, thông tin cửa hàng, Trợ lý AI, bảo mật tài khoản và gói dịch vụ
+          Quản lý nguồn dữ liệu, kết nối KiotViet, thông tin cửa hàng, Trợ lý AI, bảo mật tài khoản và gói dịch vụ
         </p>
       </header>
 
@@ -1208,48 +1208,113 @@ export function AccountPage() {
           )}
 
           {/* ============================================================== */}
-          {/* TAB 2: Kết nối KiotViet + Full Data Quality + Sync History     */}
+          {/* TAB 2: Nguồn dữ liệu, Excel/CSV & Kết nối KiotViet             */}
           {/* ============================================================== */}
           {activeSection === "kiotviet" && (
             <div className="space-y-4">
-              <PosSyncPanel externalResyncRequestKey={posResyncKey} />
+              {store?.active_upload_id !== null && (
+                <DataSourceCard
+                  onOpenUpload={() => {
+                    setExcelPanelOpen(true);
+                    uploadSectionRef.current?.scrollIntoView?.({ behavior: "smooth" });
+                  }}
+                />
+              )}
 
-              {/* Excel / CSV Upload & Sample Templates Section */}
-              {!isStaff && (
-                <section
-                  aria-label="Cập nhật dữ liệu bằng tệp Excel hoặc CSV"
-                  className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
-                >
-                  <div className="p-5 sm:px-6 border-b border-[#E3E7E4] flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-0.5 min-w-0">
-                      <h2 className="text-base font-semibold text-[#111C16]">
-                        Cập nhật dữ liệu bằng tệp Excel / CSV
-                      </h2>
-                      <p className="text-xs text-[#526058]">
-                        Dành cho cửa hàng không dùng KiotViet (Sapo, MISA eShop, Sổ Bán Hàng, iPOS hoặc
-                        tự ghi Excel).
-                      </p>
+              {!isStaff && hasManualDataset ? (
+                <>
+                  <section
+                    ref={uploadSectionRef}
+                    aria-label="Cập nhật dữ liệu bằng tệp Excel hoặc CSV"
+                    className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
+                  >
+                    <div className="p-5 sm:px-6 border-b border-[#E3E7E4] flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <h2 className="text-base font-semibold text-[#111C16]">
+                          Cập nhật dữ liệu bằng tệp Excel / CSV
+                        </h2>
+                        <p className="text-xs text-[#526058]">
+                          Tải bổ sung hóa đơn mới, tồn kho hôm nay hoặc điều kiện nhập hàng từ
+                          Sapo, MISA eShop, Sổ Bán Hàng, iPOS hay bảng tính Excel.
+                        </p>
+                      </div>
                     </div>
-                    {isKiotVietConnected && (
+                    <div className="p-5 sm:p-6">
+                      <ExcelDatasetUploadPanel compact initialScope="stock_only" />
+                    </div>
+                  </section>
+
+                  <section
+                    aria-label="Kết nối tự động KiotViet"
+                    className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
+                  >
+                    <div className="p-5 sm:px-6 flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <h2 className="text-base font-semibold text-[#111C16]">
+                          Kết nối tự động KiotViet
+                        </h2>
+                        <p className="text-xs text-[#526058]">
+                          Nếu cửa hàng dùng KiotViet, bạn có thể chuyển sang đồng bộ tự động mỗi
+                          đêm qua API.
+                        </p>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setExcelPanelOpen((prev) => !prev)}
-                        className="min-h-[36px] px-3.5 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-[#0F7B4F] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                        onClick={() => setKiotvietPanelOpen((prev) => !prev)}
+                        className="min-h-[36px] px-3.5 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-[#111C16] text-xs font-semibold cursor-pointer shrink-0"
                       >
-                        <span>
-                          {excelPanelOpen
-                            ? "Thu gọn công cụ Excel / CSV"
-                            : "Mở công cụ tải tệp Excel / CSV & file mẫu"}
-                        </span>
+                        {kiotvietPanelOpen ? "Thu gọn" : "Thiết lập kết nối KiotViet"}
                       </button>
-                    )}
-                  </div>
-                  {(!isKiotVietConnected || excelPanelOpen) && (
-                    <div className="p-5 sm:p-6">
-                      <ExcelDatasetUploadPanel compact />
                     </div>
+                    {kiotvietPanelOpen && (
+                      <div className="border-t border-[#E3E7E4] p-5 sm:p-6">
+                        <PosSyncPanel externalResyncRequestKey={posResyncKey} />
+                      </div>
+                    )}
+                  </section>
+                </>
+              ) : (
+                <>
+                  <PosSyncPanel externalResyncRequestKey={posResyncKey} />
+
+                  {!isStaff && (
+                    <section
+                      ref={uploadSectionRef}
+                      aria-label="Cập nhật dữ liệu bằng tệp Excel hoặc CSV"
+                      className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
+                    >
+                      <div className="p-5 sm:px-6 border-b border-[#E3E7E4] flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5 min-w-0">
+                          <h2 className="text-base font-semibold text-[#111C16]">
+                            Cập nhật dữ liệu bằng tệp Excel / CSV
+                          </h2>
+                          <p className="text-xs text-[#526058]">
+                            Dành cho cửa hàng dùng Sapo, MISA eShop, Sổ Bán Hàng, iPOS hoặc tự ghi
+                            Excel.
+                          </p>
+                        </div>
+                        {isKiotVietConnected && (
+                          <button
+                            type="button"
+                            onClick={() => setExcelPanelOpen((prev) => !prev)}
+                            className="min-h-[36px] px-3.5 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-[#0F7B4F] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                          >
+                            <span>
+                              {excelPanelOpen
+                                ? "Thu gọn công cụ Excel / CSV"
+                                : "Mở công cụ tải tệp Excel / CSV & file mẫu"}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                      {(!isKiotVietConnected || excelPanelOpen) && (
+                        <div className="p-5 sm:p-6">
+                          <ExcelDatasetUploadPanel compact />
+                        </div>
+                      )}
+                    </section>
                   )}
-                </section>
+                </>
               )}
 
               {/* Full Data Quality Center inline */}
@@ -1263,7 +1328,7 @@ export function AccountPage() {
               )}
 
               {/* Upgraded Sync History Card (separate from analysis snapshots) */}
-              {!isStaff && (
+              {!isStaff && (syncHistory.length > 0 || isKiotVietConnected) && (
                 <section
                   aria-label="Lịch sử đồng bộ gần đây"
                   className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
@@ -1271,7 +1336,7 @@ export function AccountPage() {
                   <div className="p-5 sm:px-6 border-b border-[#E3E7E4] flex flex-wrap items-center justify-between gap-2">
                     <div>
                       <h2 className="text-base font-semibold text-[#111C16]">
-                        Lịch sử đồng bộ gần đây
+                        Lịch sử đồng bộ KiotViet gần đây
                       </h2>
                       <p className="text-xs text-[#526058] mt-0.5">
                         Theo dõi các lần kéo dữ liệu từ KiotViet (thủ công, tự động hoặc đồng bộ lại
@@ -1374,70 +1439,8 @@ export function AccountPage() {
                 </section>
               )}
 
-              {/* Subtle Advanced Accordion for Historical Snapshots (kept strictly separate from Sync History) */}
-              {!isStaff && (uploadsQuery.data?.length ?? 0) > 1 && (
-                <section className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden">
-                  <button
-                    type="button"
-                    aria-expanded={snapshotsAccordionOpen}
-                    onClick={() => setSnapshotsAccordionOpen((prev) => !prev)}
-                    className="w-full px-5 py-3.5 text-left flex items-center justify-between gap-3 hover:bg-[#F6F7F6]/60 transition-colors cursor-pointer"
-                  >
-                    <div className="space-y-0.5">
-                      <p className="text-sm font-semibold text-[#111C16]">
-                        Các phiên dữ liệu phân tích đã lưu ({uploadsQuery.data?.length ?? 0})
-                      </p>
-                      <p className="text-xs text-[#6E7B73]">
-                        Lưu danh sách các bản phân tích gần nhất để đối chiếu thời điểm đồng bộ và
-                        kiểm tra lịch sử dữ liệu.
-                      </p>
-                    </div>
-                    {snapshotsAccordionOpen ? (
-                      <ChevronUp className="w-4 h-4 text-[#526058] shrink-0" />
-                    ) : (
-                      <ChevronDown className="w-4 h-4 text-[#526058] shrink-0" />
-                    )}
-                  </button>
-
-                  {snapshotsAccordionOpen && uploadsQuery.data && (
-                    <div className="border-t border-[#E3E7E4] divide-y divide-[#E3E7E4]">
-                      {uploadsQuery.data.slice(0, 6).map((up) => {
-                        const isActive = store?.active_upload_id === up.id;
-                        return (
-                          <div
-                            key={up.id}
-                            className="px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm"
-                          >
-                            <div className="space-y-0.5">
-                              <p className="font-medium text-[#111C16] tnum">
-                                {up.is_demo
-                                  ? "Dữ liệu mẫu"
-                                  : formatPosSourceLabel(
-                                      up.pos_source,
-                                      isKiotVietConnected && up.pos_source === "kiotviet"
-                                    )}{" "}
-                                · {formatSyncShortTimeVn(up.created_at)}
-                              </p>
-                              <p className="text-xs text-[#6E7B73]">
-                                {up.branch || branchDisplay}
-                              </p>
-                            </div>
-                            {isActive ? (
-                              <span className="px-2.5 py-1 rounded-[7px] bg-[#EBF4EF] text-[#0F7B4F] text-xs font-semibold">
-                                Đang sử dụng
-                              </span>
-                            ) : (
-                              <span className="px-2.5 py-1 rounded-[7px] bg-[#F6F7F6] text-[#6E7B73] text-xs font-medium">
-                                Đã lưu trữ
-                              </span>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-              )}
+              {/* Dataset Versions & Safe Rollback */}
+              <DatasetVersionHistoryCard />
             </div>
           )}
 

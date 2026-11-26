@@ -529,7 +529,7 @@ export function ForecastPage() {
       {!hasDataset ? (
         <NoDatasetCard
           title="Chưa có dữ liệu để dự báo bán hàng"
-          description="Kết nối trực tiếp gian hàng KiotViet để RetailPilot AI dự báo nhu cầu 7, 14, 30 ngày tới và phân tích mức đáp ứng tồn kho."
+          description="Kết nối KiotViet hoặc tải tệp Excel / CSV bán hàng để RetailPilot AI dự báo nhu cầu 7, 14, 30 ngày tới và phân tích mức đáp ứng tồn kho."
         />
       ) : forecastQuery.isLoading && !data ? (
         <ForecastSkeleton />

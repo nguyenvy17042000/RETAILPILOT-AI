@@ -54,6 +54,27 @@ CANONICAL_COLUMN_ALIASES: dict[str, tuple[str, ...]] = {
     "source_file": ("file nguồn", "source_file"),
     "source_row": ("dòng nguồn", "source_row"),
     "branch": ("chi nhánh",),
+    "status": (
+        "trạng thái",
+        "trạng thái hóa đơn",
+        "trạng thái đơn hàng",
+        "tình trạng",
+        "tình trạng đơn",
+        "trạng thái chứng từ",
+        "status",
+        "order status",
+        "invoice status",
+        "trang thai",
+    ),
+    "tx_type": (
+        "loại giao dịch",
+        "loại chứng từ",
+        "loại hóa đơn",
+        "loại phiếu",
+        "transaction type",
+        "document type",
+        "voucher type",
+    ),
 }
 
 # Customer-facing standard 9-column schema (zero system-calculated columns, zero PII)
