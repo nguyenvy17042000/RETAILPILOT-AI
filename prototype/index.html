@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111e34">
+  <title>RetailPilot AI · Bản mẫu Blue Slate</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="demo-data.js" defer></script>
+  <script src="app.js" defer></script>
+  <script src="sections.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Đến nội dung</a>
+  <div class="workspace">
+    <aside class="sidebar">
+      <a class="brand" href="#tong-quan">
+        <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 18V12l5 2.5 5-5 6 2.5v6l-8 4z" stroke-linejoin="round"/><path d="m4 12 8 4 8-4M12 16v6M4 8l5 2.5L16 4m0 0h-5m5 0v5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <span>RetailPilot <strong>AI</strong><small>Lập kế hoạch nhập hàng</small></span>
+      </a>
+      <nav aria-label="Điều hướng bản mẫu">
+        <a href="#tong-quan" data-page="tong-quan"><i data-icon="overview"></i>Tổng quan</a>
+        <a href="#du-lieu" data-page="du-lieu"><i data-icon="database"></i>Dữ liệu</a>
+        <a href="#du-bao" data-page="du-bao"><i data-icon="trend"></i>Dự báo</a>
+        <a href="#ke-hoach" data-page="ke-hoach"><i data-icon="package"></i>Kế hoạch nhập hàng</a>
+        <a href="#mo-phong" data-page="mo-phong"><i data-icon="compare"></i>Mô phỏng A/B</a>
+        <a href="#copilot" data-page="copilot"><i data-icon="chat"></i>Copilot</a>
+      </nav>
+      <div class="side-foot"><span class="signal"></span>Không gian demo</div>
+    </aside>
+    <div class="shell">
+      <header class="topbar">
+        <div class="breadcrumb"><span>Không gian làm việc</span><i data-icon="chevron"></i><strong id="crumb">Tổng quan</strong></div>
+        <button class="button button-quiet" id="sources" type="button"><i data-icon="database"></i><span>Dữ liệu demo</span></button>
+      </header>
+      <main id="main" tabindex="-1"></main>
+    </div>
+  </div>
+  <dialog id="detail" aria-labelledby="detail-title">
+    <div class="dialog-head">
+      <div><p class="eyebrow" id="detail-kicker"></p><h2 id="detail-title"></h2></div>
+      <form method="dialog"><button class="icon-button" aria-label="Đóng bảng chi tiết"><i data-icon="close"></i></button></form>
+    </div>
+    <div id="detail-body" class="dialog-body"></div>
+  </dialog>
+  <noscript><p class="noscript">Bật JavaScript để mở bản mẫu RetailPilot AI.</p></noscript>
+</body>
+</html>

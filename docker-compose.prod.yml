@@ -1,0 +1,106 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-retailpilot}
+      POSTGRES_USER: ${POSTGRES_USER:-retailpilot}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env before starting production Docker}
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-retailpilot} -d ${POSTGRES_DB:-retailpilot}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-retailpilot}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-retailpilot}}
+      RATE_LIMIT_BACKEND: ${RATE_LIMIT_BACKEND:-db}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      STORAGE_DIR: /app/storage
+      # Disable in-worker scheduler threads when running multi-worker Uvicorn; handled by dedicated 'scheduler' service below.
+      POS_SYNC_SCHEDULER_ENABLED: "false"
+    volumes:
+      - app_storage:/app/storage
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8000/api/v1/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-retailpilot}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-retailpilot}}
+      RATE_LIMIT_BACKEND: ${RATE_LIMIT_BACKEND:-db}
+      STORAGE_DIR: /app/storage
+      POS_SYNC_SCHEDULER_ENABLED: "true"
+    volumes:
+      - app_storage:/app/storage
+    command: ["python", "-m", "api.services.pos_scheduler"]
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: ${POSTGRES_USER:-retailpilot}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      PGDATABASE: ${POSTGRES_DB:-retailpilot}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./deploy/backup_postgres.sh:/usr/local/bin/backup_postgres.sh:ro
+      - pg_backups:/backups
+    entrypoint: ["/bin/sh", "-c", "while true; do /bin/sh /usr/local/bin/backup_postgres.sh || echo '[backup] FAILED — check logs immediately' >&2; sleep 86400; done"]
+
+volumes:
+  pg_data:
+  app_storage:
+  caddy_data:
+  caddy_config:
+  pg_backups:

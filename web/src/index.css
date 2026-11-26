@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-canvas: #F6F7F6;
+  --color-surface: #FFFFFF;
+  --color-surface-subtle: #F1F3F1;
+  --color-primary: #0F7B4F;
+  --color-primary-deep: #0B613E;
+  --color-primary-tint: #EBF4EF;
+  --color-hero-muted: #D5EDE1;
+  --color-ink: #111C16;
+  --color-ink-secondary: #526058;
+  --color-ink-muted: #6E7B73;
+  --color-border: #E3E7E4;
+  --color-warning: #B45309;
+  --color-warning-bg: #FFFBF2;
+  --color-warning-border: #EFE0C4;
+  --color-danger: #C0362C;
+  --color-danger-bg: #FEF2F2;
+  --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: #F6F7F6;
+    color: #111C16;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: #F6F7F6;
+    color: #111C16;
+    font-family: var(--font-sans);
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: 2px solid #0F7B4F;
+    outline-offset: 2px;
+  }
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes rp-toast-in {
+  from {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes rp-toast-progress {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+@keyframes rp-modal-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes rp-shimmer {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+.rp-toast-in {
+  animation: rp-toast-in 180ms var(--ease-ui) both;
+}
+
+.rp-modal-in {
+  animation: rp-modal-in 160ms var(--ease-ui) both;
+}
+
+.rp-skeleton {
+  background: linear-gradient(90deg, #ECEFEC 25%, #F6F8F6 50%, #ECEFEC 75%);
+  background-size: 200% 100%;
+  animation: rp-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
