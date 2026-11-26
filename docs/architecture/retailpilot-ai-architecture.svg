@@ -1,0 +1,370 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1060" width="1600" height="1060" role="img" aria-label="Sơ đồ Kiến trúc Hệ thống RetailPilot AI">
+  <defs>
+    <style>
+      .f-sans { font-family: 'Segoe UI', 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif; }
+      .f-mono { font-family: 'Cascadia Code', 'JetBrains Mono', Consolas, monospace; }
+      .title { font-size: 21px; font-weight: 700; fill: #FFFFFF; letter-spacing: -0.3px; }
+      .subtitle { font-size: 12.5px; font-weight: 400; fill: #CBD5E1; }
+      .zone-lbl { font-size: 10.5px; font-weight: 700; letter-spacing: 0.45px; }
+      .band-title { font-size: 12px; font-weight: 700; letter-spacing: 0.35px; }
+      .card-title { font-size: 13.5px; font-weight: 700; fill: #0F172A; }
+      .card-sub { font-size: 11px; font-weight: 600; }
+      .body { font-size: 11.5px; font-weight: 400; fill: #334155; }
+      .body-b { font-size: 11.5px; font-weight: 600; fill: #0F172A; }
+      .mono-sm { font-size: 10.5px; font-weight: 600; }
+      .pill-txt { font-size: 10.5px; font-weight: 600; }
+      .arrow-lbl { font-size: 10px; font-weight: 600; fill: #475569; }
+      .footer { font-size: 11px; fill: #64748B; }
+    </style>
+
+    <pattern id="dotGrid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#CBD5E1" opacity="0.45"/>
+    </pattern>
+
+    <linearGradient id="hdrGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="60%" stop-color="#172B4D"/>
+      <stop offset="100%" stop-color="#1E3A5F"/>
+    </linearGradient>
+
+    <linearGradient id="brandGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#10B981"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+
+    <linearGradient id="ctxGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#ECFDF5"/>
+      <stop offset="100%" stop-color="#EFF6FF"/>
+    </linearGradient>
+
+    <filter id="cardShadow" x="-4%" y="-6%" width="108%" height="118%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#0F172A" flood-opacity="0.06"/>
+    </filter>
+
+    <marker id="arrBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arrEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect width="1600" height="1060" fill="#F4F7FB"/>
+  <rect width="1600" height="1060" fill="url(#dotGrid)"/>
+
+  <!-- ==================== HEADER BANNER ==================== -->
+  <rect x="32" y="20" width="1536" height="84" rx="14" fill="url(#hdrGrad)" filter="url(#cardShadow)"/>
+
+  <!-- Brand Icon -->
+  <rect x="52" y="38" width="48" height="48" rx="11" fill="url(#brandGrad)"/>
+  <rect x="63" y="61" width="6" height="15" rx="2" fill="#FFFFFF" opacity="0.88"/>
+  <rect x="73" y="54" width="6" height="22" rx="2" fill="#FFFFFF"/>
+  <rect x="83" y="47" width="6" height="29" rx="2" fill="#FFFFFF"/>
+
+  <text x="116" y="57" class="f-sans title">RETAILPILOT AI — KIẾN TRÚC HỆ THỐNG HỖ TRỢ RA QUYẾT ĐỊNH NHẬP HÀNG</text>
+  <text x="116" y="79" class="f-sans subtitle">Chuỗi 3 tệp đầu vào KiotViet → Làm sạch &amp; Đối chiếu xác định → Dự báo ML Nhân quả → Google OR-Tools MIP (FIFO / Pack / MOQ) → Phê duyệt 3 tầng</text>
+
+  <!-- Header Badges -->
+  <g transform="translate(1156, 46)">
+    <rect x="0" y="0" width="122" height="28" rx="14" fill="#065F46" stroke="#34D399" stroke-width="1"/>
+    <circle cx="15" cy="14" r="4" fill="#34D399"/>
+    <text x="26" y="18" class="f-mono pill-txt" fill="#ECFDF5">100% LOCAL</text>
+
+    <rect x="132" y="0" width="136" height="28" rx="14" fill="#1E3A8A" stroke="#60A5FA" stroke-width="1"/>
+    <circle cx="147" cy="14" r="4" fill="#60A5FA"/>
+    <text x="158" y="18" class="f-mono pill-txt" fill="#EFF6FF">LUẬT 91/2025</text>
+
+    <rect x="278" y="0" width="118" height="28" rx="14" fill="#78350F" stroke="#FBBF24" stroke-width="1"/>
+    <circle cx="293" cy="14" r="4" fill="#FBBF24"/>
+    <text x="304" y="18" class="f-mono pill-txt" fill="#FEF3C7">0% LEAKAGE</text>
+  </g>
+
+  <!-- ==================== LEFT TRUST BOUNDARY: LOCAL ENGINE ==================== -->
+  <rect x="32" y="124" width="1168" height="880" rx="16" fill="#FFFFFF" stroke="#0F766E" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#cardShadow)"/>
+  <rect x="48" y="113" width="560" height="22" rx="11" fill="#0F766E"/>
+  <text x="64" y="128" class="f-mono zone-lbl" fill="#FFFFFF">VÙNG XỬ LÝ CỤC BỘ · 100% LOCAL PYTHON (KHÔNG ĐẨY DỮ LIỆU THÔ RA CLOUD)</text>
+
+  <!-- ==================== BAND 1: 3-SHEET INPUT LAYER ==================== -->
+  <rect x="48" y="150" width="1116" height="142" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <rect x="62" y="160" width="24" height="20" rx="6" fill="#1D4ED8"/>
+  <text x="74" y="174" text-anchor="middle" class="f-mono pill-txt" fill="#FFFFFF">01</text>
+  <text x="96" y="174" class="f-sans band-title" fill="#1E3A8A">TẦNG ĐẦU VÀO CHUẨN 3 TỆP SHEET — outputs/retailpilot-kiotviet-demo-chuan/</text>
+  <rect x="964" y="160" width="186" height="20" rx="10" fill="#DBEAFE"/>
+  <text x="1057" y="174" text-anchor="middle" class="f-mono mono-sm" fill="#1E40AF">1 Chi nhánh · Mốc 11/11/2026</text>
+
+  <!-- Sheet 01 -->
+  <g transform="translate(62, 188)" filter="url(#cardShadow)">
+    <rect width="350" height="92" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="1" y="10" width="4.5" height="72" rx="2.2" fill="#2563EB"/>
+    <text x="16" y="23" class="f-sans card-title">01. Hóa đơn chi tiết</text>
+    <text x="16" y="39" class="f-mono card-sub" fill="#1D4ED8">01_hoa_don_chi_tiet.xlsx</text>
+    <text x="16" y="58" class="f-sans body">• 9 cột chuẩn: Hóa đơn, Thời gian, SKU, Tên, ĐVT,</text>
+    <text x="16" y="75" class="f-sans body">  SL, Đơn giá, Thành tiền, Giá vốn (2.411 dòng · 8,72 tỷ đ)</text>
+  </g>
+
+  <!-- Sheet 02 -->
+  <g transform="translate(431, 188)" filter="url(#cardShadow)">
+    <rect width="350" height="92" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="1" y="10" width="4.5" height="72" rx="2.2" fill="#2563EB"/>
+    <text x="16" y="23" class="f-sans card-title">02. Danh sách hàng hóa &amp; Tồn kho</text>
+    <text x="16" y="39" class="f-mono card-sub" fill="#1D4ED8">02_danh_sach_hang_hoa_ton_kho.xlsx</text>
+    <text x="16" y="58" class="f-sans body">• 997 SKU: Tồn có thể bán, Ngày chốt tồn (11/11/2026)</text>
+    <text x="16" y="75" class="f-sans body">• Theo dõi riêng SL đang về &amp; Ngày dự kiến nhập</text>
+  </g>
+
+  <!-- Sheet 03 -->
+  <g transform="translate(800, 188)" filter="url(#cardShadow)">
+    <rect width="350" height="92" rx="10" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1.2"/>
+    <rect x="1" y="10" width="4.5" height="72" rx="2.2" fill="#2563EB"/>
+    <text x="16" y="23" class="f-sans card-title">03. Điều kiện nhập hàng (NCC)</text>
+    <text x="16" y="39" class="f-mono card-sub" fill="#1D4ED8">03_dieu_kien_nhap_hang.xlsx</text>
+    <text x="16" y="58" class="f-sans body">• 997 SKU: Giá nhập hiện tại, Ngày báo giá, Mã NCC</text>
+    <text x="16" y="75" class="f-sans body">• Quy cách kiện (Pack), SL tối thiểu (MOQ), Lead Time</text>
+  </g>
+
+  <!-- Arrows Band 1 -> Band 2 -->
+  <line x1="237" y1="280" x2="237" y2="332" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <line x1="606" y1="280" x2="606" y2="310" stroke="#2563EB" stroke-width="1.8"/>
+  <line x1="975" y1="280" x2="975" y2="310" stroke="#2563EB" stroke-width="1.8"/>
+  <line x1="606" y1="310" x2="975" y2="310" stroke="#2563EB" stroke-width="1.8"/>
+  <line x1="882" y1="310" x2="882" y2="332" stroke="#2563EB" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <text x="247" y="314" class="f-mono arrow-lbl">Lịch sử bán hàng</text>
+  <text x="892" y="325" class="f-mono arrow-lbl">Tồn kho + Điều kiện mua</text>
+
+  <!-- ==================== BAND 2: INGESTION, PRIVACY & RECONCILIATION ==================== -->
+  <rect x="48" y="334" width="1116" height="156" rx="12" fill="#F0FDF9" stroke="#99F6E4" stroke-width="1"/>
+  <rect x="62" y="344" width="24" height="20" rx="6" fill="#0F766E"/>
+  <text x="74" y="358" text-anchor="middle" class="f-mono pill-txt" fill="#FFFFFF">02</text>
+  <text x="96" y="358" class="f-sans band-title" fill="#115E59">TẦNG LÀM SẠCH, BẢO VỆ DỮ LIỆU CÁ NHÂN &amp; ĐỐI CHIẾU CHÉO 3 TỆP</text>
+  <rect x="948" y="344" width="202" height="20" rx="10" fill="#CCFBF1"/>
+  <text x="1049" y="358" text-anchor="middle" class="f-mono mono-sm" fill="#115E59">Deterministic · SHA-256 Lock</text>
+
+  <!-- Cleaner Card -->
+  <g transform="translate(62, 372)" filter="url(#cardShadow)">
+    <rect width="532" height="106" rx="10" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.2"/>
+    <text x="16" y="23" class="f-sans card-title">Động cơ Làm sạch &amp; Kiểm toán Hóa đơn</text>
+    <text x="364" y="22" class="f-mono card-sub" fill="#0F766E">src/cleaner.py · config.py</text>
+    <text x="16" y="44" class="f-sans body">• <tspan class="body-b">Cắt bỏ PII nghiêm ngặt:</tspan> Chỉ giữ whitelist; loại Tên KH, SĐT, Địa chỉ, MST.</text>
+    <text x="16" y="63" class="f-sans body">• <tspan class="body-b">Chuẩn hóa &amp; Chống trùng:</tspan> Parser tiền VN/US, tách tx_id &amp; cách ly nghi trùng.</text>
+    <text x="16" y="82" class="f-sans body">• <tspan class="body-b">3 cờ tường minh:</tspan> use_for_revenue · use_for_sku · use_for_profit + SHA-256.</text>
+    <text x="16" y="98" class="f-mono mono-sm" fill="#0F766E">Output → CleanDataset (clean_df, exceptions_df, sales_coverage_end)</text>
+  </g>
+
+  <!-- Cross arrow cleaner -> planning_inputs -->
+  <line x1="594" y1="425" x2="616" y2="425" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
+
+  <!-- Planning Inputs Reconciliation Card -->
+  <g transform="translate(618, 372)" filter="url(#cardShadow)">
+    <rect width="532" height="106" rx="10" fill="#FFFFFF" stroke="#99F6E4" stroke-width="1.2"/>
+    <text x="16" y="23" class="f-sans card-title">Động cơ Đối chiếu Chéo 3 Nguồn</text>
+    <text x="364" y="22" class="f-mono card-sub" fill="#0F766E">src/planning_inputs.py</text>
+    <text x="16" y="44" class="f-sans body">• <tspan class="body-b">Khớp chi nhánh &amp; ngày chốt:</tspan> 1 chi nhánh, ngày chốt tồn = ngày bán cuối +0/+1.</text>
+    <text x="16" y="63" class="f-sans body">• <tspan class="body-b">Khớp SKU &amp; ĐVT:</tspan> Xác thực ĐVT đồng nhất (Cái/Chiếc) Hóa đơn ↔ Tồn ↔ Báo giá.</text>
+    <text x="16" y="82" class="f-sans body">• <tspan class="body-b">Xác thực điều kiện mua:</tspan> Kiểm tra Pack, MOQ, Lead Time &amp; ngày về hàng đang về.</text>
+    <text x="16" y="98" class="f-mono mono-sm" fill="#0F766E">Output → InputReconciliation (ready_skus: 997, stock, terms, issues)</text>
+  </g>
+
+  <!-- Arrows Band 2 -> Band 3 & Band 4 -->
+  <line x1="265" y1="478" x2="265" y2="526" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
+  <line x1="504" y1="478" x2="504" y2="504" stroke="#0F766E" stroke-width="1.8"/>
+  <line x1="504" y1="504" x2="720" y2="504" stroke="#0F766E" stroke-width="1.8"/>
+  <line x1="720" y1="504" x2="720" y2="526" stroke="#0F766E" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
+  <text x="275" y="512" class="f-mono arrow-lbl">CleanDataset</text>
+  <text x="518" y="499" class="f-mono arrow-lbl">CleanDataset (lịch sử bán đủ kỳ)</text>
+
+  <!-- Bypass bus for InputReconciliation cleanly routed in the dedicated right gutter (x=1186) -->
+  <path d="M 1150 425 L 1186 425 L 1186 804 L 1154 804" fill="none" stroke="#059669" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#arrEmerald)"/>
+  <text x="1177" y="610" transform="rotate(-90 1177 610)" text-anchor="middle" class="f-mono arrow-lbl" fill="#059669">InputReconciliation</text>
+
+  <!-- ==================== BAND 3: ANALYTICS & CAUSAL ML FORECASTING ==================== -->
+  <rect x="48" y="528" width="1116" height="176" rx="12" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <rect x="62" y="538" width="24" height="20" rx="6" fill="#4F46E5"/>
+  <text x="74" y="552" text-anchor="middle" class="f-mono pill-txt" fill="#FFFFFF">03</text>
+  <text x="96" y="552" class="f-sans band-title" fill="#3730A3">TẦNG PHÂN TÍCH KINH DOANH &amp; DỰ BÁO NHU CẦU AI HƯỚNG 3 (ZERO-LEAKAGE)</text>
+  <rect x="926" y="538" width="224" height="20" rx="10" fill="#E0E7FF"/>
+  <text x="1038" y="552" text-anchor="middle" class="f-mono mono-sm" fill="#3730A3">Walk-forward · seed=42 · Fallback</text>
+
+  <!-- Analytics Card -->
+  <g transform="translate(62, 566)" filter="url(#cardShadow)">
+    <rect width="414" height="126" rx="10" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.2"/>
+    <text x="16" y="23" class="f-sans card-title">Phân tích &amp; Phân tầng Dữ liệu</text>
+    <text x="292" y="22" class="f-mono card-sub" fill="#4338CA">src/analytics.py</text>
+    <text x="16" y="44" class="f-sans body">• Tổng hợp Doanh thu / Lãi gộp / Biên lãi theo tháng;</text>
+    <text x="16" y="61" class="f-sans body">  tự gắn cờ kỳ chưa đủ (T11 chốt 10/11/2026).</text>
+    <text x="16" y="80" class="f-sans body">• Phân tầng độ dày bán: <tspan class="body-b">A (≥6T) · B (2–5T) · C (1T)</tspan>.</text>
+    <text x="16" y="99" class="f-sans body">• Bắt 4 bất thường: bán lỗ, biên &gt;75%, vốn=0, hoa/thường.</text>
+    <text x="16" y="116" class="f-mono mono-sm" fill="#4338CA">→ monthly_df, sku_summary, anomalies, scope_skus</text>
+  </g>
+
+  <!-- Arrow analytics -> forecasting -->
+  <line x1="476" y1="629" x2="496" y2="629" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+
+  <!-- Forecasting Card -->
+  <g transform="translate(498, 566)" filter="url(#cardShadow)">
+    <rect width="652" height="126" rx="10" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1.2"/>
+    <text x="16" y="23" class="f-sans card-title">Động cơ Dự báo Nhu cầu AI "Biết lượng sức mình"</text>
+    <text x="514" y="22" class="f-mono card-sub" fill="#4338CA">src/forecasting.py</text>
+    <text x="16" y="44" class="f-sans body">• <tspan class="body-b">Bộ lọc nhân quả:</tspan> Chặn 23 SKU xung đột ĐVT &amp; tháng đứt đoạn; gộp hóa đơn duy nhất (invoice_id).</text>
+    <text x="16" y="62" class="f-sans body">• <tspan class="body-b">Panel 18 đặc trưng (&lt; t):</tspan> Kiểm định cuốn chiếu T07–T10 + Nested Holdout chống Selection Leakage.</text>
+    <text x="16" y="80" class="f-sans body">• <tspan class="body-b">Thi đấu 5 mô hình:</tspan> RF-log1p, RF-Residual, GBDT-L1 vs MA-3 &amp; Exp-Mean theo MAE / WAPE.</text>
+    <text x="16" y="98" class="f-sans body">• <tspan class="body-b">Auto-Fallback theo SKU:</tspan> 14 mã AI · 17 mã Cơ sở → <tspan class="body-b">3 kịch bản (Thấp ≤ Trung tâm ≤ Cao)</tspan> + giải thích VI.</text>
+    <text x="16" y="116" class="f-mono mono-sm" fill="#4338CA">Output → ForecastResult (demand_map 3 mức, leaderboard_df, feature_importance, unit_conflicts)</text>
+  </g>
+
+  <!-- Arrows Band 3 -> Band 4 -->
+  <line x1="270" y1="692" x2="270" y2="740" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <line x1="780" y1="692" x2="780" y2="740" stroke="#4F46E5" stroke-width="1.8" marker-end="url(#arrBlue)"/>
+  <text x="280" y="724" class="f-mono arrow-lbl">Giá tham chiếu &amp; Phạm vi SKU</text>
+  <text x="790" y="724" class="f-mono arrow-lbl">Dự báo 3 kịch bản (Thấp / Trung tâm / Cao) + Đã bán kỳ hiện tại</text>
+
+  <!-- ==================== BAND 4: PURCHASE CONTEXT, OR-TOOLS MIP & WHAT-IF ==================== -->
+  <rect x="48" y="742" width="1116" height="246" rx="12" fill="#ECFDF5" stroke="#6EE7B7" stroke-width="1.2"/>
+  <rect x="62" y="752" width="24" height="20" rx="6" fill="#059669"/>
+  <text x="74" y="766" text-anchor="middle" class="f-mono pill-txt" fill="#FFFFFF">04</text>
+  <text x="96" y="766" class="f-sans band-title" fill="#065F46">TẦNG HỢP NHẤT NGUỒN CUNG, TỐI ƯU HÓA GOOGLE OR-TOOLS MIP &amp; MÔ PHỎNG A/B</text>
+  <rect x="920" y="752" width="230" height="20" rx="10" fill="#D1FAE5"/>
+  <text x="1035" y="766" text-anchor="middle" class="f-mono mono-sm" fill="#065F46">SCIP/CBC · Gap 0.0 · FIFO Cost</text>
+
+  <!-- PurchaseContext Strip -->
+  <g transform="translate(62, 780)" filter="url(#cardShadow)">
+    <rect width="1088" height="48" rx="9" fill="url(#ctxGrad)" stroke="#34D399" stroke-width="1.2"/>
+    <text x="16" y="20" class="f-sans body-b" fill="#065F46">PurchaseContext · Đồng bộ Nguồn cung &amp; Điều kiện mua (src/simulator.py · resolve_purchase_context)</text>
+    <text x="16" y="38" class="f-sans body">Hợp nhất: Nhu cầu (Trọn tháng hoặc Bổ sung giữa kỳ trừ lượng đã bán) − Tồn có thể bán − Hàng về kịp kỳ + Báo giá NCC + Pack/MOQ + Hạn giao (Lead Time)</text>
+  </g>
+
+  <!-- Arrows PurchaseContext -> MIP & Simulator -->
+  <line x1="360" y1="828" x2="360" y2="844" stroke="#059669" stroke-width="1.6" marker-end="url(#arrEmerald)"/>
+  <line x1="910" y1="828" x2="910" y2="844" stroke="#059669" stroke-width="1.6" marker-end="url(#arrEmerald)"/>
+
+  <!-- Optimizer MIP Card -->
+  <g transform="translate(62, 846)" filter="url(#cardShadow)">
+    <rect width="620" height="128" rx="10" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.2"/>
+    <text x="16" y="23" class="f-sans card-title">Bộ giải Quy hoạch Nguyên 2 Pha — Google OR-Tools MIP</text>
+    <text x="488" y="22" class="f-mono card-sub" fill="#059669">src/optimizer.py</text>
+    <text x="16" y="44" class="f-sans body">• <tspan class="body-b">Pha 1:</tspan> Tối đa hóa lãi gộp mô phỏng Z* (FIFO: tồn cũ giá lịch sử, nhập mới theo báo giá/sốc giá).</text>
+    <text x="16" y="62" class="f-sans body">• <tspan class="body-b">Pha 2:</tspan> Tối đa hóa tổng số lượng nhập giữ lãi ≥ Z* − 1e-4 trong ngân sách thời gian 5s.</text>
+    <text x="16" y="80" class="f-sans body">• <tspan class="body-b">Ràng buộc &amp; Chặn lỗ:</tspan> 100% Ngân sách, bội số kiện (Pack), MOQ, chặn giao sau kỳ &amp; khóa lỗ (π ≤ 0).</text>
+    <text x="16" y="98" class="f-sans body">• <tspan class="body-b">Chứng nhận trung thực:</tspan> Hậu kiểm ngân sách → OPTIMAL / FEASIBLE / REPAIRED_FEASIBLE / FALLBACK.</text>
+    <text x="16" y="116" class="f-mono mono-sm" fill="#059669">Đối chứng công bằng: OR-Tools MIP vs Safe Greedy (có chặn lỗ) vs Greedy V1</text>
+  </g>
+
+  <!-- Arrow MIP -> Simulator -->
+  <line x1="682" y1="910" x2="702" y2="910" stroke="#059669" stroke-width="1.8" marker-end="url(#arrEmerald)"/>
+
+  <!-- Simulator & Soft Override Card -->
+  <g transform="translate(704, 846)" filter="url(#cardShadow)">
+    <rect width="446" height="128" rx="10" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.2"/>
+    <text x="16" y="23" class="f-sans card-title">Mô phỏng A/B &amp; Chỉnh tay Mềm</text>
+    <text x="322" y="22" class="f-mono card-sub" fill="#059669">src/simulator.py</text>
+    <text x="16" y="44" class="f-sans body">• <tspan class="body-b">So sánh song song A vs B:</tspan> Thay đổi Ngân sách,</text>
+    <text x="16" y="61" class="f-sans body">  % Giá nhập, % Giá bán, % Nhu cầu, Kịch bản rủi ro.</text>
+    <text x="16" y="80" class="f-sans body">• <tspan class="body-b">Soft Override (evaluate_manual_plan):</tspan> Cho phép</text>
+    <text x="16" y="97" class="f-sans body">  sửa tay Chốt nhập, tính KPI trung thực &amp; cảnh báo đỏ.</text>
+    <text x="16" y="116" class="f-mono mono-sm" fill="#059669">Output → 10 KPI A/B, bảng SKU &amp; dấu constraints</text>
+  </g>
+
+  <!-- ==================== RIGHT COLUMN: UI, GOVERNANCE & COPILOT ==================== -->
+
+  <!-- Cross-zone Connectors -->
+  <line x1="1200" y1="265" x2="1226" y2="265" stroke="#2563EB" stroke-width="2" marker-end="url(#arrBlue)" marker-start="url(#arrBlue)"/>
+  <line x1="1200" y1="570" x2="1226" y2="570" stroke="#059669" stroke-width="2" marker-end="url(#arrEmerald)"/>
+  <line x1="1200" y1="864" x2="1226" y2="864" stroke="#D97706" stroke-width="2" marker-end="url(#arrAmber)"/>
+
+  <!-- RIGHT BOX 1: PRESENTATION LAYER -->
+  <g transform="translate(1228, 124)" filter="url(#cardShadow)">
+    <rect width="340" height="284" rx="14" fill="#FFFFFF" stroke="#93C5FD" stroke-width="1.4"/>
+    <rect width="340" height="36" rx="14" fill="#1E3A8A"/>
+    <rect y="22" width="340" height="14" fill="#1E3A8A"/>
+    <text x="16" y="23" class="f-sans band-title" fill="#FFFFFF">05 · TẦNG GIAO DIỆN &amp; TRẢI NGHIỆM (UI)</text>
+
+    <!-- Streamlit Card -->
+    <rect x="14" y="48" width="312" height="122" rx="10" fill="#F8FAFC" stroke="#DBEAFE" stroke-width="1"/>
+    <text x="26" y="68" class="f-sans card-title">Ứng dụng Web Streamlit</text>
+    <text x="260" y="67" class="f-mono card-sub" fill="#1D4ED8">app.py</text>
+    <text x="26" y="87" class="f-sans body">• 5 bước: Dữ liệu → Dự báo → Kế hoạch</text>
+    <text x="26" y="103" class="f-sans body">  → Mô phỏng A/B → Cố vấn AI Copilot.</text>
+    <text x="26" y="121" class="f-sans body">• Khởi động trắng, form nạp 3 tệp, bảng sửa</text>
+    <text x="26" y="137" class="f-sans body">  tay, cache SHA-256 &amp; @st.fragment (&lt; 0,1s).</text>
+    <text x="26" y="157" class="f-mono mono-sm" fill="#059669">Theme: Emerald &amp; Mint SaaS (Plotly)</text>
+
+    <!-- Prototype Card -->
+    <rect x="14" y="180" width="312" height="90" rx="10" fill="#F8FAFC" stroke="#DBEAFE" stroke-width="1"/>
+    <text x="26" y="200" class="f-sans card-title">Nguyên mẫu Blue Slate</text>
+    <text x="236" y="199" class="f-mono card-sub" fill="#1D4ED8">prototype/</text>
+    <text x="26" y="219" class="f-sans body">• 6 trang HTML/CSS/JS tĩnh gọn nhẹ, kiểm</text>
+    <text x="26" y="235" class="f-sans body">  chứng chữ ký SHA-256 của 3 tệp demo.</text>
+    <text x="26" y="255" class="f-mono mono-sm" fill="#1D4ED8">build_demo.py · demo-data.js · preview.py</text>
+  </g>
+
+  <!-- RIGHT BOX 2: GOVERNANCE & AUDIT OUTPUTS -->
+  <g transform="translate(1228, 428)" filter="url(#cardShadow)">
+    <rect width="340" height="276" rx="14" fill="#FFFFFF" stroke="#6EE7B7" stroke-width="1.4"/>
+    <rect width="340" height="36" rx="14" fill="#065F46"/>
+    <rect y="22" width="340" height="14" fill="#065F46"/>
+    <text x="16" y="23" class="f-sans band-title" fill="#FFFFFF">06 · PHÊ DUYỆT 3 TẦNG &amp; ĐẦU RA KIỂM TOÁN</text>
+
+    <!-- Approval Ladder -->
+    <text x="16" y="57" class="f-sans body-b">Con người phê duyệt cuối (cờ mặc định = False):</text>
+    <g transform="translate(14, 66)">
+      <rect x="0" y="0" width="72" height="26" rx="6" fill="#FEE2E2" stroke="#FCA5A5"/>
+      <text x="36" y="17" text-anchor="middle" class="f-mono mono-sm" fill="#991B1B">NHÁP</text>
+
+      <line x1="72" y1="13" x2="82" y2="13" stroke="#64748B" stroke-width="1.5"/>
+      <rect x="82" y="0" width="76" height="26" rx="6" fill="#FEF3C7" stroke="#FCD34D"/>
+      <text x="120" y="17" text-anchor="middle" class="f-mono mono-sm" fill="#92400E">MÔ PHỎNG</text>
+
+      <line x1="158" y1="13" x2="168" y2="13" stroke="#64748B" stroke-width="1.5"/>
+      <rect x="168" y="0" width="66" height="26" rx="6" fill="#DBEAFE" stroke="#93C5FD"/>
+      <text x="201" y="17" text-anchor="middle" class="f-mono mono-sm" fill="#1E40AF">ĐỀ XUẤT</text>
+
+      <line x1="234" y1="13" x2="244" y2="13" stroke="#64748B" stroke-width="1.5"/>
+      <rect x="244" y="0" width="68" height="26" rx="6" fill="#D1FAE5" stroke="#34D399"/>
+      <text x="278" y="17" text-anchor="middle" class="f-mono mono-sm" fill="#065F46">ĐÃ DUYỆT</text>
+    </g>
+
+    <text x="16" y="112" class="f-sans body">• Chỉ cấp dấu <tspan class="body-b">ĐÃ PHÊ DUYỆT</tspan> khi đã xác nhận tồn</text>
+    <text x="16" y="128" class="f-sans body">  thực tế, đủ điều kiện mua &amp; đạt mọi ràng buộc.</text>
+
+    <!-- Export Artifacts -->
+    <rect x="14" y="142" width="312" height="54" rx="9" fill="#F0FDF9" stroke="#A7F3D0"/>
+    <text x="26" y="162" class="f-sans body-b" fill="#065F46">Đơn nhập hàng (.xlsx / .csv)</text>
+    <text x="26" y="181" class="f-sans body">Dấu phê duyệt, plan_revision, FIFO &amp; trạng thái MIP.</text>
+
+    <rect x="14" y="206" width="312" height="56" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+    <text x="26" y="226" class="f-sans body-b">Bản chụp kiểm toán (audit_logs/*.json)</text>
+    <text x="26" y="245" class="f-sans body">Lưu data_sha256, tham số, solver_meta &amp; sửa tay.</text>
+  </g>
+
+  <!-- RIGHT BOX 3: HYBRID AI COPILOT & OPTIONAL LLM GATEWAY -->
+  <g transform="translate(1228, 724)" filter="url(#cardShadow)">
+    <rect width="340" height="280" rx="14" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1.4" stroke-dasharray="6 4"/>
+    <rect width="340" height="36" rx="14" fill="#92400E"/>
+    <rect y="22" width="340" height="14" fill="#92400E"/>
+    <text x="16" y="23" class="f-sans band-title" fill="#FFFFFF">07 · CỐ VẤN COPILOT &amp; CỔNG LLM TÙY CHỌN</text>
+
+    <!-- Local Copilot Engine -->
+    <rect x="14" y="48" width="312" height="92" rx="9" fill="#FFFBEB" stroke="#FDE68A"/>
+    <text x="26" y="68" class="f-sans card-title">Lõi Copilot Cục bộ</text>
+    <text x="218" y="67" class="f-mono card-sub" fill="#B45309">src/copilot.py</text>
+    <text x="26" y="87" class="f-sans body">• Trích xuất tiếng Việt; chặn tham số mơ hồ.</text>
+    <text x="26" y="104" class="f-sans body">• Chạy live MIP cho What-If; tách riêng luồng</text>
+    <text x="26" y="121" class="f-sans body">  kiểm toán &amp; giải thích (không tự bịa số).</text>
+
+    <!-- Privacy Shield -->
+    <rect x="14" y="150" width="312" height="116" rx="9" fill="#F8FAFC" stroke="#CBD5E1"/>
+    <text x="26" y="170" class="f-sans body-b" fill="#92400E">Cổng Diễn giải LLM (Tùy chọn · Opt-in)</text>
+    <text x="26" y="190" class="f-sans body">• <tspan class="body-b">Local:</tspan> Ollama / LM Studio (urlparse/loopback).</text>
+    <text x="26" y="208" class="f-sans body">• <tspan class="body-b">Cloud:</tspan> Gemini (header x-goog-api-key) / OpenAI.</text>
+    <text x="26" y="226" class="f-sans body">• <tspan class="body-b">Khiên bảo mật:</tspan> Xem trước prompt, ẩn giá vốn</text>
+    <text x="26" y="242" class="f-sans body">  &amp; tiền VND, bọc &lt;untrusted_business_data&gt;.</text>
+    <text x="26" y="258" class="f-mono mono-sm" fill="#B45309">LLM chỉ diễn giải — không tính lại, không duyệt</text>
+  </g>
+
+  <!-- ==================== FOOTER ==================== -->
+  <text x="32" y="1038" class="f-sans footer">RetailPilot AI — Kiến trúc chuẩn 3 tệp đầu vào KiotViet (retailpilot-kiotviet-demo-chuan) · Python 3.12 · pandas · scikit-learn · Google OR-Tools · Streamlit · Plotly</text>
+  <text x="1568" y="1038" text-anchor="end" class="f-mono footer">AI IN ECONOMICS 2026 · HCMUTE</text>
+</svg>
