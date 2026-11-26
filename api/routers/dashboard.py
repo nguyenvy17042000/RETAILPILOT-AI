@@ -332,12 +332,35 @@ def _build_chart_points(
     return points
 
 
+def _format_data_source_label(
+    *,
+    is_demo_mode: bool,
+    pos_source: str | None = None,
+    pos_connected: bool = False,
+) -> str:
+    if is_demo_mode:
+        return "Dữ liệu mẫu trải nghiệm"
+    if pos_connected:
+        return "Lịch sử hóa đơn KiotViet"
+    src = (pos_source or "").strip().lower()
+    mapping = {
+        "sapo": "Tệp Excel / CSV (Sapo)",
+        "misa": "Tệp Excel / CSV (MISA eShop)",
+        "sobanhang": "Tệp Excel / CSV (Sổ Bán Hàng)",
+        "ipos": "Tệp Excel / CSV (iPOS)",
+        "kiotviet": "Tệp Excel / CSV (xuất từ KiotViet)",
+    }
+    return mapping.get(src, "Tệp Excel / CSV tải lên")
+
+
 def _build_reliability(
     snapshot_dict: dict,
     horizon_days: int,
     *,
     analyzed_sku_count: int = 0,
     is_demo_mode: bool = False,
+    pos_source: str | None = None,
+    pos_connected: bool = False,
     updated_at: object | None = None,
 ) -> ForecastReliabilityOut:
     forecast = snapshot_dict.get("forecast") or {}
@@ -405,7 +428,11 @@ def _build_reliability(
         analyzed_sku_count=analyzed_sku_count,
         ml_sku_count=ml_sku_count,
         fallback_sku_count=fallback_sku_count,
-        data_source_label="Dữ liệu mẫu trải nghiệm" if is_demo_mode else "Lịch sử hóa đơn KiotViet",
+        data_source_label=_format_data_source_label(
+            is_demo_mode=is_demo_mode,
+            pos_source=pos_source,
+            pos_connected=pos_connected,
+        ),
         date_min=raw_date_min if raw_date_min and raw_date_min != "—" else None,
         date_max=raw_date_max if raw_date_max and raw_date_max != "—" else None,
         updated_at=updated_at,  # type: ignore[arg-type]
@@ -1265,20 +1292,45 @@ def get_forecast(
     fast_movers.sort(key=lambda item: (-item.projected_revenue_vnd, -item.projected_qty, item.sku))
     slowing_items.sort(key=lambda item: (-item.capital_vnd, -item.days_of_cover, item.sku))
 
+    active_upload = (
+        db.scalar(
+            select(DatasetUpload).where(
+                DatasetUpload.id == store.active_upload_id,
+                DatasetUpload.store_id == store.id,
+            )
+        )
+        if store.active_upload_id is not None
+        else None
+    )
     pos_conn = (
         db.scalar(select(PosConnection).where(PosConnection.store_id == store.id))
         if not store.is_demo_mode
         else None
     )
-    updated_at = (pos_conn.last_synced_at if pos_conn and pos_conn.last_synced_at else None) or (
-        snap.created_at if snap else None
+    effective_pos_source = (
+        (active_upload.pos_source if active_upload else None)
+        or store.pos_source
+        or "excel"
     )
+    is_live_pos_connected = bool(
+        pos_conn is not None
+        and not pos_conn.use_test_mode
+        and bool(pos_conn.retailer_name or pos_conn.client_id_encrypted)
+        and effective_pos_source == (pos_conn.provider or "kiotviet")
+    )
+    updated_at = (
+        pos_conn.last_synced_at
+        if is_live_pos_connected and pos_conn and pos_conn.last_synced_at
+        else None
+    ) or (snap.created_at if snap else None)
 
     reliability = _build_reliability(
         snapshot_dict,
         effective_horizon,
         analyzed_sku_count=len(demand_items),
         is_demo_mode=bool(store.is_demo_mode),
+        pos_source=effective_pos_source,
+        pos_connected=is_live_pos_connected,
         updated_at=updated_at,
     )
     insights = _build_forecast_insights(

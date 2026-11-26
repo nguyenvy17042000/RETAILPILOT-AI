@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronDown,
   CreditCard,
+  FileSpreadsheet,
   Home,
   LifeBuoy,
   Link2,
@@ -21,7 +22,7 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
-import { ApiError, apiRequest, type PosSyncRunResponse } from "../lib/api";
+import { ApiError, apiRequest, formatPosSourceLabel, type PosSyncRunResponse } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useNotify } from "../lib/notifications";
 import { DemoModeBanner } from "./DemoModeBanner";
@@ -129,6 +130,8 @@ export function AppShell({ children }: AppShellProps) {
   const isDemoMode = Boolean(store?.is_demo_mode);
   const posSummary = store?.pos_sync_summary ?? null;
   const isKiotVietConnected = Boolean(posSummary?.connected);
+  const hasManualDataset = Boolean(store?.active_upload_id) && !isDemoMode && !isKiotVietConnected;
+  const manualSourceLabel = formatPosSourceLabel(store?.pos_source, false);
   const isSyncError = (posSummary?.last_sync_status || "").toLowerCase() === "failed";
   const syncMeta = formatSyncTimestamp(posSummary?.last_synced_at);
 
@@ -319,7 +322,9 @@ export function AppShell({ children }: AppShellProps) {
                   ? isSyncError
                     ? "text-[#C0362C]"
                     : "text-[#0F7B4F]"
-                  : "text-[#6E7B73]"
+                  : hasManualDataset
+                    ? "text-[#0F7B4F]"
+                    : "text-[#6E7B73]"
               }`}
               strokeWidth={1.9}
               aria-hidden="true"
@@ -330,14 +335,18 @@ export function AppShell({ children }: AppShellProps) {
                   ? isSyncError
                     ? "text-[#C0362C]"
                     : "text-[#0F7B4F]"
-                  : "text-[#526058]"
+                  : hasManualDataset
+                    ? "text-[#0F7B4F]"
+                    : "text-[#526058]"
               }`}
             >
               {isKiotVietConnected
                 ? isSyncError
                   ? "KiotViet gặp lỗi đồng bộ"
                   : "Đã kết nối KiotViet"
-                : "Chưa kết nối KiotViet"}
+                : hasManualDataset
+                  ? `Nguồn: ${manualSourceLabel}`
+                  : "Chưa kết nối KiotViet"}
             </span>
           </div>
         )}
@@ -525,6 +534,22 @@ export function AppShell({ children }: AppShellProps) {
                   </span>
                 </button>
               )
+            ) : store && hasManualDataset ? (
+              isStaff ? (
+                <span className="min-h-[36px] px-3 rounded-[8px] border border-[#D4E6DC] bg-[#EBF4EF] text-[#0F7B4F] text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5">
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                  <span>Dữ liệu Excel / CSV</span>
+                </span>
+              ) : (
+                <Link
+                  to="/app/connect?tab=upload"
+                  title={`Nguồn hiện tại: ${manualSourceLabel} — Bấm để tải lại hoặc cập nhật tệp`}
+                  className="min-h-[36px] px-3 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-[#0F7B4F] text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors duration-150"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                  <span>Excel / CSV · Cập nhật</span>
+                </Link>
+              )
             ) : store && !isDemoMode ? (
               isStaff ? (
                 <span className="min-h-[36px] px-3 rounded-[8px] border border-[#E3E7E4] bg-[#F6F7F6] text-[#526058] text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center">
@@ -631,6 +656,22 @@ export function AppShell({ children }: AppShellProps) {
                 />
                 <span>{isSyncError ? "Lỗi" : syncMeta?.shortLabel || "Đồng bộ"}</span>
               </button>
+            )
+          ) : store && hasManualDataset ? (
+            isStaff ? (
+              <span className="min-h-[34px] px-2 rounded-[8px] border border-[#D4E6DC] bg-[#EBF4EF] text-[#0F7B4F] text-[11px] font-medium inline-flex items-center gap-1">
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                <span>Excel/CSV</span>
+              </span>
+            ) : (
+              <Link
+                to="/app/connect?tab=upload"
+                aria-label="Cập nhật tệp dữ liệu Excel hoặc CSV"
+                className="min-h-[34px] px-2 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] text-[#0F7B4F] text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                <span>Cập nhật tệp</span>
+              </Link>
             )
           ) : store && !isStaff && !isDemoMode ? (
             <Link

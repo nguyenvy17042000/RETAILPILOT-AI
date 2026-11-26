@@ -1013,6 +1013,136 @@ export function exitDemoDataset(): Promise<DemoModeExitOut> {
   });
 }
 
+export type DatasetTemplateKind = "sales" | "stock" | "terms";
+
+export interface HeaderInspectOut {
+  filename: string;
+  kind: DatasetTemplateKind;
+  pos_source: string;
+  columns: string[];
+  detected_mapping: Record<string, string | null>;
+  missing_fields: string[];
+  required_field_labels: Record<string, string>;
+  needs_mapping: boolean;
+}
+
+export interface DatasetUploadOut {
+  id: number;
+  store_id: number;
+  pos_source: string;
+  is_demo: boolean;
+  status: string;
+  data_sha256: string;
+  filenames_json: Record<string, unknown>;
+  has_terms_file: boolean;
+  inventory_confirmed: boolean;
+  purchase_terms_confirmed: boolean;
+  reconciliation_issues_json: unknown[];
+  warnings_json: unknown[];
+  branch: string | null;
+  stock_date: string | null;
+  created_at: string;
+}
+
+export interface DatasetUploadActionOut extends DatasetUploadOut {
+  active_upload_id: number | null;
+  is_demo_mode: boolean;
+  ready_skus_count: number;
+  short_history_fallback: boolean;
+}
+
+export function downloadDatasetTemplate(kind: DatasetTemplateKind): Promise<void> {
+  return downloadApiFile(
+    `/api/v1/datasets/templates/${kind}`,
+    `retailpilot_template_${kind}.xlsx`
+  );
+}
+
+export function downloadDatasetTemplateBundle(): Promise<void> {
+  return downloadApiFile(
+    "/api/v1/datasets/templates-bundle",
+    "retailpilot_bo_file_mau.zip"
+  );
+}
+
+export function inspectDatasetHeaders(
+  file: File,
+  kind: DatasetTemplateKind,
+  posSource: string
+): Promise<HeaderInspectOut> {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("kind", kind);
+  formData.append("pos_source", posSource);
+  return apiRequest<HeaderInspectOut>("/api/v1/datasets/inspect-headers", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function uploadDatasetFiles(params: {
+  salesFile: File;
+  stockFile: File;
+  termsFile?: File | null;
+  posSource: string;
+  branch?: string;
+  stockDate?: string;
+  columnMappings?: Record<string, Record<string, string>>;
+}): Promise<DatasetUploadActionOut> {
+  const formData = new FormData();
+  formData.append("sales_file", params.salesFile);
+  formData.append("stock_file", params.stockFile);
+  if (params.termsFile) {
+    formData.append("terms_file", params.termsFile);
+  }
+  formData.append("pos_source", params.posSource);
+  if (params.branch?.trim()) {
+    formData.append("branch", params.branch.trim());
+  }
+  if (params.stockDate?.trim()) {
+    formData.append("stock_date", params.stockDate.trim());
+  }
+  if (params.columnMappings && Object.keys(params.columnMappings).length > 0) {
+    formData.append("column_mappings_json", JSON.stringify(params.columnMappings));
+  }
+  return apiRequest<DatasetUploadActionOut>("/api/v1/datasets/upload", {
+    method: "POST",
+    body: formData,
+  });
+}
+
+export function listDatasets(): Promise<DatasetUploadOut[]> {
+  return apiRequest<DatasetUploadOut[]>("/api/v1/datasets", {
+    method: "GET",
+  });
+}
+
+export function formatPosSourceLabel(
+  posSource: string | null | undefined,
+  isLiveKiotViet?: boolean
+): string {
+  if (isLiveKiotViet) {
+    return "KiotViet";
+  }
+  const normalized = (posSource || "").trim().toLowerCase();
+  if (normalized === "sapo") {
+    return "Sapo (Excel/CSV)";
+  }
+  if (normalized === "misa") {
+    return "MISA eShop (Excel/CSV)";
+  }
+  if (normalized === "sobanhang") {
+    return "Sổ Bán Hàng (Excel/CSV)";
+  }
+  if (normalized === "ipos") {
+    return "iPOS (Excel/CSV)";
+  }
+  if (normalized === "kiotviet") {
+    return "File xuất KiotViet";
+  }
+  return "Tệp Excel / CSV";
+}
+
 export function fetchOnboardingStatus(): Promise<OnboardingStatusOut> {
   return apiRequest<OnboardingStatusOut>("/api/v1/store/onboarding", {
     method: "GET",

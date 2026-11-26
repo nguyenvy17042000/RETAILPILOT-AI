@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, FileSpreadsheet, Link2, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { ArrowRight, FileSpreadsheet, Link2, Loader2, RefreshCw, Sparkles, Upload } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { activateDemoDataset, ApiError } from "../lib/api";
@@ -119,6 +119,16 @@ export function NoDatasetCard({ title, description }: NoDatasetCardProps) {
             <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
           </Link>
 
+          {isOwner && (
+            <Link
+              to="/app/connect?tab=upload"
+              className="min-h-[44px] px-4 rounded-[12px] border border-[#C6DFD2] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors shrink-0"
+            >
+              <Upload className="w-4 h-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+              <span>Tải file Excel / CSV</span>
+            </Link>
+          )}
+
           {canTryDemo && (
             <button
               type="button"
@@ -140,8 +150,8 @@ export function NoDatasetCard({ title, description }: NoDatasetCardProps) {
         </div>
 
         <p className="text-xs text-[#526058] leading-relaxed">
-          Chỉ cần Tên gian hàng, Client ID và Mã bảo mật KiotViet — có sẵn hướng dẫn lấy mã từng
-          bước ngay trong màn hình kết nối.
+          Dùng KiotViet thì kết nối API tự động; cửa hàng dùng Sapo, MISA eShop, Sổ Bán Hàng hoặc
+          Excel tự ghi có thể tải bộ file mẫu sẵn sàng ngay trong màn hình <strong>Tải file Excel / CSV</strong>.
         </p>
       </div>
     </section>

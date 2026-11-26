@@ -11,7 +11,9 @@ import {
   Clock,
   Eye,
   EyeOff,
+  FileSpreadsheet,
   KeyRound,
+  Link2,
   Loader2,
   Lock,
   LogOut,
@@ -21,8 +23,9 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
+import { ExcelDatasetUploadPanel } from "../components/ExcelDatasetUploadPanel";
 import { KiotVietApiGuideModal } from "../components/KiotVietApiGuideModal";
 import {
   activateDemoDataset,
@@ -171,6 +174,23 @@ export function ConnectKiotVietPage() {
   const notify = useNotify();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const activeTab: "kiotviet" | "upload" =
+    searchParams.get("tab") === "upload" || searchParams.get("mode") === "excel"
+      ? "upload"
+      : "kiotviet";
+
+  const handleSelectTab = (tab: "kiotviet" | "upload") => {
+    const next = new URLSearchParams(searchParams);
+    next.delete("mode");
+    if (tab === "upload") {
+      next.set("tab", "upload");
+    } else {
+      next.delete("tab");
+    }
+    setSearchParams(next, { replace: true });
+  };
 
   const isStaff = (user?.role || "owner").toLowerCase() === "staff";
 
@@ -488,26 +508,30 @@ export function ConnectKiotVietPage() {
   };
 
   const headerTitle =
-    step === 1
-      ? "Kết nối gian hàng KiotViet"
-      : step === 2
-        ? "Chọn chi nhánh của bạn"
-        : syncPhase === "done"
-          ? "Cửa hàng đã sẵn sàng"
-          : syncPhase === "error"
-            ? "Đồng bộ dữ liệu chưa hoàn tất"
-            : "Đang chuẩn bị dữ liệu cửa hàng";
+    activeTab === "upload"
+      ? "Tải dữ liệu bán hàng từ Excel / CSV"
+      : step === 1
+        ? "Kết nối gian hàng KiotViet"
+        : step === 2
+          ? "Chọn chi nhánh của bạn"
+          : syncPhase === "done"
+            ? "Cửa hàng đã sẵn sàng"
+            : syncPhase === "error"
+              ? "Đồng bộ dữ liệu chưa hoàn tất"
+              : "Đang chuẩn bị dữ liệu cửa hàng";
 
   const headerSubtitle =
-    step === 1
-      ? "Thiết lập một lần để tự động cập nhật dữ liệu cửa hàng."
-      : step === 2
-        ? "Kiểm tra thông tin gian hàng và chọn chi nhánh cần quản lý."
-        : syncPhase === "done"
-          ? "Dữ liệu KiotViet đã được đồng bộ và phân tích thành công."
-          : syncPhase === "error"
-            ? "Thông tin kết nối KiotViet đã được lưu — bạn không cần nhập lại từ đầu."
-            : "RetailPilot AI đang lấy và phân tích dữ liệu từ KiotViet.";
+    activeTab === "upload"
+      ? "Dành cho cửa hàng dùng Sapo, MISA eShop, Sổ Bán Hàng, phần mềm khác hoặc tự ghi sổ Excel."
+      : step === 1
+        ? "Thiết lập một lần để tự động cập nhật dữ liệu cửa hàng."
+        : step === 2
+          ? "Kiểm tra thông tin gian hàng và chọn chi nhánh cần quản lý."
+          : syncPhase === "done"
+            ? "Dữ liệu KiotViet đã được đồng bộ và phân tích thành công."
+            : syncPhase === "error"
+              ? "Thông tin kết nối KiotViet đã được lưu — bạn không cần nhập lại từ đầu."
+              : "RetailPilot AI đang lấy và phân tích dữ liệu từ KiotViet.";
 
   const missingCostCount = syncResult?.diagnostics?.skipped_missing_cost_count ?? 0;
   const completeMonthsCount = syncResult?.diagnostics?.complete_months_count ?? 0;
@@ -554,7 +578,11 @@ export function ConnectKiotVietPage() {
 
       {/* Fixed-Top Vertically Anchored Onboarding Card (zero vertical jump between steps) */}
       <main className="flex-1 px-4 pt-6 pb-12 sm:pt-12 lg:pt-14">
-        <div className="w-full max-w-[660px] mx-auto bg-[#FFFFFF] border border-[#E3E7E4] shadow-[0_4px_24px_rgba(17,28,22,0.05)] rounded-[16px] overflow-hidden">
+        <div
+          className={`w-full ${
+            activeTab === "upload" ? "max-w-[840px]" : "max-w-[660px]"
+          } mx-auto bg-[#FFFFFF] border border-[#E3E7E4] shadow-[0_4px_24px_rgba(17,28,22,0.05)] rounded-[16px] overflow-hidden transition-[max-width] duration-200`}
+        >
           {isStaff ? (
             <div className="p-6 sm:p-8 space-y-5 text-center">
               <div className="w-12 h-12 mx-auto rounded-[12px] bg-[#EBF4EF] text-[#0F7B4F] inline-flex items-center justify-center">
@@ -565,8 +593,8 @@ export function ConnectKiotVietPage() {
                   Chỉ chủ cửa hàng mới kết nối được KiotViet
                 </h1>
                 <p className="text-sm text-[#526058] leading-relaxed max-w-[460px] mx-auto">
-                  Tài khoản nhân viên không có quyền thay đổi kết nối KiotViet. Vui lòng nhờ chủ cửa
-                  hàng thực hiện bước kết nối ban đầu.
+                  Tài khoản nhân viên không có quyền thay đổi kết nối KiotViet hoặc tải lên bộ dữ
+                  liệu mới. Vui lòng nhờ chủ cửa hàng thực hiện bước kết nối ban đầu.
                 </p>
               </div>
               <Link
@@ -579,8 +607,45 @@ export function ConnectKiotVietPage() {
             </div>
           ) : (
             <>
-              {/* Consistent Card Header & 3-Step Indicator */}
+              {/* Consistent Card Header & Mode Switcher */}
               <div className="px-5 pt-6 pb-5 sm:px-8 sm:pt-8 border-b border-[#E3E7E4] space-y-4">
+                {(activeTab === "upload" || step === 1) && (
+                  <div
+                    role="tablist"
+                    aria-label="Phương thức đưa dữ liệu vào RetailPilot AI"
+                    className="grid grid-cols-2 gap-1.5 p-1 rounded-[11px] bg-[#F6F7F6] border border-[#E3E7E4]"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "kiotviet"}
+                      onClick={() => handleSelectTab("kiotviet")}
+                      className={`min-h-[40px] px-3 rounded-[8px] text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        activeTab === "kiotviet"
+                          ? "bg-[#FFFFFF] text-[#0F7B4F] shadow-[0_1px_3px_rgba(17,28,22,0.08)]"
+                          : "text-[#526058] hover:text-[#111C16]"
+                      }`}
+                    >
+                      <Link2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                      <span>Kết nối tự động KiotViet</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab === "upload"}
+                      onClick={() => handleSelectTab("upload")}
+                      className={`min-h-[40px] px-3 rounded-[8px] text-xs sm:text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        activeTab === "upload"
+                          ? "bg-[#FFFFFF] text-[#0F7B4F] shadow-[0_1px_3px_rgba(17,28,22,0.08)]"
+                          : "text-[#526058] hover:text-[#111C16]"
+                      }`}
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                      <span>Tải file Excel / CSV</span>
+                    </button>
+                  </div>
+                )}
+
                 <div className="space-y-1">
                   <h1 className="text-xl sm:text-2xl font-semibold tracking-[-0.015em] text-[#111C16] leading-tight">
                     {headerTitle}
@@ -596,56 +661,63 @@ export function ConnectKiotVietPage() {
                       aria-hidden="true"
                     />
                     <span>
-                      Gói dùng thử miễn phí 14 ngày sẽ tự động kích hoạt ngay sau khi đồng bộ dữ
-                      liệu KiotViet lần đầu thành công.
+                      {activeTab === "upload"
+                        ? "Gói dùng thử miễn phí 14 ngày sẽ tự động kích hoạt ngay sau khi tải lên và phân tích dữ liệu cửa hàng lần đầu thành công."
+                        : "Gói dùng thử miễn phí 14 ngày sẽ tự động kích hoạt ngay sau khi đồng bộ dữ liệu KiotViet lần đầu thành công."}
                     </span>
                   </div>
                 )}
 
-                <ol
-                  aria-label="Tiến trình kết nối KiotViet 3 bước"
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-2"
-                >
-                  {STEPS.map((item) => {
-                    const isActive = step === item.id;
-                    const isDone = step > item.id || (step === 3 && syncPhase === "done");
-                    return (
-                      <li
-                        key={item.id}
-                        aria-current={isActive ? "step" : undefined}
-                        className={`rounded-[10px] border px-3 py-2 flex items-center gap-2 text-xs font-medium transition-colors ${
-                          isDone
-                            ? "bg-[#EBF4EF] border-[#C6DFD2] text-[#0F7B4F]"
-                            : isActive
-                              ? "bg-[#0F7B4F] border-[#0F7B4F] text-[#FFFFFF]"
-                              : "bg-[#F6F7F6] border-[#E3E7E4] text-[#526058]"
-                        }`}
-                      >
-                        <span
-                          className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] font-semibold tnum shrink-0 ${
+                {activeTab === "kiotviet" && (
+                  <ol
+                    aria-label="Tiến trình kết nối KiotViet 3 bước"
+                    className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+                  >
+                    {STEPS.map((item) => {
+                      const isActive = step === item.id;
+                      const isDone = step > item.id || (step === 3 && syncPhase === "done");
+                      return (
+                        <li
+                          key={item.id}
+                          aria-current={isActive ? "step" : undefined}
+                          className={`rounded-[10px] border px-3 py-2 flex items-center gap-2 text-xs font-medium transition-colors ${
                             isDone
-                              ? "bg-[#0F7B4F] text-[#FFFFFF]"
+                              ? "bg-[#EBF4EF] border-[#C6DFD2] text-[#0F7B4F]"
                               : isActive
-                                ? "bg-[#FFFFFF] text-[#0F7B4F]"
-                                : "bg-[#E3E7E4] text-[#526058]"
+                                ? "bg-[#0F7B4F] border-[#0F7B4F] text-[#FFFFFF]"
+                                : "bg-[#F6F7F6] border-[#E3E7E4] text-[#526058]"
                           }`}
                         >
-                          {isDone ? (
-                            <Check className="w-3 h-3" strokeWidth={2.5} aria-hidden="true" />
-                          ) : (
-                            item.id
-                          )}
-                        </span>
-                        <span className="truncate">{item.label}</span>
-                      </li>
-                    );
-                  })}
-                </ol>
+                          <span
+                            className={`w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] font-semibold tnum shrink-0 ${
+                              isDone
+                                ? "bg-[#0F7B4F] text-[#FFFFFF]"
+                                : isActive
+                                  ? "bg-[#FFFFFF] text-[#0F7B4F]"
+                                  : "bg-[#E3E7E4] text-[#526058]"
+                            }`}
+                          >
+                            {isDone ? (
+                              <Check className="w-3 h-3" strokeWidth={2.5} aria-hidden="true" />
+                            ) : (
+                              item.id
+                            )}
+                          </span>
+                          <span className="truncate">{item.label}</span>
+                        </li>
+                      );
+                    })}
+                  </ol>
+                )}
               </div>
 
-              {/* Step Body */}
+              {/* Step / Tab Body */}
               <div className="p-5 sm:p-8 space-y-6">
-                {step === 1 && (
+                {activeTab === "upload" ? (
+                  <ExcelDatasetUploadPanel />
+                ) : (
+                  <>
+                    {step === 1 && (
                   <div className="space-y-5">
                     {(!store?.active_upload_id || Boolean(store?.is_demo_mode)) && (
                       <div className="rounded-[12px] bg-[#F5FAF7] border border-[#C6DFD2] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
@@ -1358,6 +1430,8 @@ export function ConnectKiotVietPage() {
                       </div>
                     )}
                   </div>
+                )}
+                  </>
                 )}
               </div>
             </>

@@ -30,6 +30,7 @@ import { RefundRequestModal } from "../components/billing/RefundRequestModal";
 import { ConfirmModal } from "../components/ConfirmModal";
 import { StoreRulesPanel } from "../components/copilot/StoreRulesPanel";
 import type { StoreMemoryCategory } from "../components/copilot/types";
+import { ExcelDatasetUploadPanel } from "../components/ExcelDatasetUploadPanel";
 import { MorningDigestSettingsCard } from "../components/MorningDigestSettingsCard";
 import { PosSyncPanel } from "../components/PosSyncPanel";
 import { Select } from "../components/Select";
@@ -43,9 +44,11 @@ import {
   ApiError,
   apiRequest,
   downloadApiFile,
+  formatPosSourceLabel,
   formatVnd,
   getStoredRiskLevel,
   setStoredRiskLevel,
+  type DatasetUploadOut,
   type PaymentOrderOut,
   type PosSyncConfigOut,
   type PosSyncHistoryEntryOut,
@@ -61,23 +64,7 @@ import { useOptionalCopilot } from "../lib/copilot";
 import { useNotify } from "../lib/notifications";
 import { useWorkspace, type HorizonDays } from "../lib/workspace";
 
-export interface DatasetUploadOut {
-  id: number;
-  store_id: number;
-  pos_source: string;
-  is_demo: boolean;
-  status: string;
-  data_sha256?: string;
-  filenames_json?: Record<string, unknown>;
-  has_terms_file?: boolean;
-  inventory_confirmed?: boolean;
-  purchase_terms_confirmed?: boolean;
-  reconciliation_issues_json?: unknown[];
-  warnings_json?: unknown[];
-  branch: string | null;
-  stock_date: string | null;
-  created_at: string;
-}
+export type { DatasetUploadOut };
 
 type AccountSection = "account" | "store" | "kiotviet" | "ai" | "billing";
 
@@ -550,9 +537,10 @@ export function AccountPage() {
     },
   });
 
-  // Sync History UI State
+  // Sync History & Manual Excel Panel UI State
   const [showAllSyncHistory, setShowAllSyncHistory] = useState(false);
   const [snapshotsAccordionOpen, setSnapshotsAccordionOpen] = useState(false);
+  const [excelPanelOpen, setExcelPanelOpen] = useState(false);
 
   // AI Privacy Consent Modal State
   const [aiError, setAiError] = useState<string | null>(null);
@@ -1226,6 +1214,44 @@ export function AccountPage() {
             <div className="space-y-4">
               <PosSyncPanel externalResyncRequestKey={posResyncKey} />
 
+              {/* Excel / CSV Upload & Sample Templates Section */}
+              {!isStaff && (
+                <section
+                  aria-label="Cập nhật dữ liệu bằng tệp Excel hoặc CSV"
+                  className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
+                >
+                  <div className="p-5 sm:px-6 border-b border-[#E3E7E4] flex flex-wrap items-center justify-between gap-3">
+                    <div className="space-y-0.5 min-w-0">
+                      <h2 className="text-base font-semibold text-[#111C16]">
+                        Cập nhật dữ liệu bằng tệp Excel / CSV
+                      </h2>
+                      <p className="text-xs text-[#526058]">
+                        Dành cho cửa hàng không dùng KiotViet (Sapo, MISA eShop, Sổ Bán Hàng, iPOS hoặc
+                        tự ghi Excel).
+                      </p>
+                    </div>
+                    {isKiotVietConnected && (
+                      <button
+                        type="button"
+                        onClick={() => setExcelPanelOpen((prev) => !prev)}
+                        className="min-h-[36px] px-3.5 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-[#0F7B4F] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+                      >
+                        <span>
+                          {excelPanelOpen
+                            ? "Thu gọn công cụ Excel / CSV"
+                            : "Mở công cụ tải tệp Excel / CSV & file mẫu"}
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                  {(!isKiotVietConnected || excelPanelOpen) && (
+                    <div className="p-5 sm:p-6">
+                      <ExcelDatasetUploadPanel compact />
+                    </div>
+                  )}
+                </section>
+              )}
+
               {/* Full Data Quality Center inline */}
               {!isStaff && diagnostics && (
                 <SyncDiagnosticsCard
@@ -1384,8 +1410,13 @@ export function AccountPage() {
                           >
                             <div className="space-y-0.5">
                               <p className="font-medium text-[#111C16] tnum">
-                                {up.is_demo ? "Dữ liệu mẫu" : "KiotViet"} ·{" "}
-                                {formatSyncShortTimeVn(up.created_at)}
+                                {up.is_demo
+                                  ? "Dữ liệu mẫu"
+                                  : formatPosSourceLabel(
+                                      up.pos_source,
+                                      isKiotVietConnected && up.pos_source === "kiotviet"
+                                    )}{" "}
+                                · {formatSyncShortTimeVn(up.created_at)}
                               </p>
                               <p className="text-xs text-[#6E7B73]">
                                 {up.branch || branchDisplay}

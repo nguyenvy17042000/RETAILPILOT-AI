@@ -2,15 +2,12 @@
 from __future__ import annotations
 
 import copy
-import io
 import json
 import os
 from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Response, UploadFile, status
-import openpyxl
-import pandas as pd
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -41,26 +38,17 @@ from api.services.pos_adapters import (
 )
 from api.services.rate_limit import enforce_rate_limit
 from api.services.storage_service import persist_upload_bundle
-from api.services.trial_service import activate_trial_if_pending
-from src.cleaner import (
-    _parse_date,
-    export_customer_template_bytes,
-    export_inventory_template_bytes,
+from api.services.template_builder import (
+    build_sales_template_bytes,
+    build_stock_template_bytes,
+    build_templates_bundle_zip_bytes,
+    build_terms_template_bytes,
 )
+from api.services.trial_service import activate_trial_if_pending
+from src.cleaner import _parse_date
 from src.config import to_long_path
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
-
-_TERMS_TEMPLATE_HEADERS = [
-    "Mã hàng",
-    "ĐVT",
-    "Giá nhập hiện tại",
-    "Số ĐVT mỗi kiện",
-    "SL đặt tối thiểu",
-    "Nhà cung cấp",
-    "Thời gian giao (ngày)",
-]
-_TERMS_TEMPLATE_SAMPLE_ROW = ["HH001", "Thùng", 96000, 1, 2, "NPP Ánh Dương", 1]
 
 
 def _write_upload_files(
@@ -160,45 +148,6 @@ def _merge_store_column_mappings(
             updated[k_kind] = merged_kind
 
     store.column_mappings_json = updated
-
-
-def _build_stock_template_bytes() -> bytes:
-    """Build stock template using src.cleaner.export_inventory_template_bytes with ĐVT & stock date."""
-    sample_skus = pd.DataFrame(
-        [
-            {"sku": "HH001", "product_name": "Mì Hảo Hảo tôm chua cay (thùng 30 gói)"},
-            {"sku": "VM002", "product_name": "Sữa tươi Vinamilk 180ml (lốc 4)"},
-        ]
-    )
-    base_bytes = export_inventory_template_bytes(sample_skus)
-    wb = openpyxl.load_workbook(io.BytesIO(base_bytes))
-    ws = wb.active
-    template_stock_date = "2026-11-01"
-    ws.cell(row=1, column=4, value="ĐVT")
-    ws.cell(row=1, column=5, value="Ngày chốt tồn")
-    ws.cell(row=2, column=3, value=4)
-    ws.cell(row=2, column=4, value="Thùng")
-    ws.cell(row=2, column=5, value=template_stock_date)
-    ws.cell(row=3, column=3, value=6)
-    ws.cell(row=3, column=4, value="Lốc")
-    ws.cell(row=3, column=5, value=template_stock_date)
-    out_buf = io.BytesIO()
-    wb.save(out_buf)
-    wb.close()
-    return out_buf.getvalue()
-
-
-def _build_terms_template_bytes() -> bytes:
-    """Build downloadable purchase-terms .xlsx template with 1 sample grocery row."""
-    wb = openpyxl.Workbook()
-    ws = wb.active
-    ws.title = "Dieu_kien_nhap"
-    ws.append(_TERMS_TEMPLATE_HEADERS)
-    ws.append(_TERMS_TEMPLATE_SAMPLE_ROW)
-    out_buf = io.BytesIO()
-    wb.save(out_buf)
-    wb.close()
-    return out_buf.getvalue()
 
 
 @router.post("/inspect-headers", response_model=HeaderInspectOut)
@@ -513,7 +462,7 @@ def exit_demo_dataset(
         ok=True,
         is_demo_mode=False,
         active_upload_id=store.active_upload_id,
-        message="Đã thoát chế độ dữ liệu mẫu. Bạn có thể kết nối KiotViet để dùng dữ liệu thật của cửa hàng.",
+        message="Đã thoát chế độ dữ liệu mẫu. Bạn có thể kết nối KiotViet hoặc tải tệp Excel / CSV của cửa hàng.",
     )
 
 
@@ -531,15 +480,28 @@ def list_datasets(
     return [DatasetUploadOut.model_validate(item) for item in uploads]
 
 
+@router.get("/templates-bundle")
+def download_templates_bundle() -> Response:
+    """Return a ZIP archive containing all 3 harmonized Excel templates plus a quick guide."""
+    content = build_templates_bundle_zip_bytes()
+    return Response(
+        content=content,
+        media_type="application/zip",
+        headers={
+            "Content-Disposition": 'attachment; filename="retailpilot_bo_file_mau.zip"',
+        },
+    )
+
+
 @router.get("/templates/{kind}")
 def download_template(kind: Literal["sales", "stock", "terms"]) -> Response:
-    """Return a clean downloadable .xlsx template for sales, stock, or purchase terms."""
+    """Return a harmonized downloadable .xlsx template for sales, stock, or purchase terms."""
     if kind == "sales":
-        content = export_customer_template_bytes("xlsx")
+        content = build_sales_template_bytes()
     elif kind == "stock":
-        content = _build_stock_template_bytes()
+        content = build_stock_template_bytes()
     else:
-        content = _build_terms_template_bytes()
+        content = build_terms_template_bytes()
 
     return Response(
         content=content,
