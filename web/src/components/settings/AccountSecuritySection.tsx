@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
-  CheckCircle2,
   Clock,
   Eye,
   EyeOff,
@@ -20,18 +19,9 @@ import {
 } from "../../lib/api";
 import { useAuth } from "../../lib/auth";
 import { useNotify } from "../../lib/notifications";
+import { MIN_PASSWORD_LENGTH, validateNewPassword } from "../../lib/passwordPolicy";
 import { AlertBanner } from "../AlertBanner";
-
-const MIN_PASSWORD_LENGTH = 8;
-const MAX_PASSWORD_UTF8_BYTES = 72;
-
-function getUtf8ByteLength(value: string): number {
-  try {
-    return new TextEncoder().encode(value).length;
-  } catch {
-    return value.length;
-  }
-}
+import { PasswordStrengthChecklist } from "../PasswordStrengthChecklist";
 
 function formatDateTimeVn(iso: string | null | undefined): string {
   if (!iso) {
@@ -118,16 +108,13 @@ export function AccountSecuritySection() {
       setFormError("Vui lòng nhập mật khẩu hiện tại.");
       return;
     }
-    if (newPassword.length < MIN_PASSWORD_LENGTH) {
-      setFormError(`Mật khẩu mới phải có ít nhất ${MIN_PASSWORD_LENGTH} ký tự.`);
-      return;
-    }
-    if (getUtf8ByteLength(newPassword) > MAX_PASSWORD_UTF8_BYTES) {
-      setFormError(`Mật khẩu mới tối đa ${MAX_PASSWORD_UTF8_BYTES} ký tự.`);
-      return;
-    }
-    if (newPassword === currentPassword) {
-      setFormError("Mật khẩu mới phải khác mật khẩu hiện tại.");
+    const pwdError = validateNewPassword(newPassword, {
+      identifier: user?.identifier,
+      currentPassword,
+      fieldLabel: "Mật khẩu mới",
+    });
+    if (pwdError) {
+      setFormError(pwdError);
       return;
     }
     if (confirmPassword !== newPassword) {
@@ -141,11 +128,6 @@ export function AccountSecuritySection() {
     });
   };
 
-  const hasMinLength = newPassword.length >= MIN_PASSWORD_LENGTH;
-  const isDifferentFromCurrent =
-    newPassword.length > 0 && currentPassword.length > 0 && newPassword !== currentPassword;
-  const isConfirmMatched = confirmPassword.length > 0 && confirmPassword === newPassword;
-
   return (
     <div className="space-y-4">
       {/* Card 1: Change Password */}
@@ -158,8 +140,7 @@ export function AccountSecuritySection() {
             Đổi mật khẩu
           </h2>
           <p className="text-xs sm:text-sm text-[#526058]">
-            Sử dụng mật khẩu mạnh từ 8 ký tự trở lên. Sau khi đổi, mọi thiết bị khác sẽ tự động đăng
-            xuất để bảo vệ tài khoản cửa hàng.
+            Mật khẩu mới cần ít nhất 8 ký tự gồm chữ hoa, chữ thường, số và ký tự đặc biệt. Sau khi đổi, mọi thiết bị khác sẽ tự động đăng xuất để bảo vệ tài khoản cửa hàng.
           </p>
         </div>
 
@@ -225,7 +206,7 @@ export function AccountSecuritySection() {
                     setFormError(null);
                   }
                 }}
-                placeholder="Tối thiểu 8 ký tự"
+                placeholder="Ít nhất 8 ký tự (hoa, thường, số, ký tự đặc biệt)"
                 className="w-full min-h-[42px] pl-3.5 pr-11 rounded-[10px] border border-[#E3E7E4] bg-[#FFFFFF] focus:border-[#0F7B4F] focus:outline-none text-sm text-[#111C16]"
               />
               <button
@@ -283,36 +264,16 @@ export function AccountSecuritySection() {
             </div>
           </div>
 
-          {/* Subtle Password Criteria Checklist */}
+          {/* Live Password Strength & Criteria Checklist */}
           {(newPassword.length > 0 || confirmPassword.length > 0) && (
-            <ul className="rounded-[10px] bg-[#F6F7F6] border border-[#E3E7E4] px-3.5 py-2.5 space-y-1 text-xs">
-              <li
-                className={`flex items-center gap-1.5 ${
-                  hasMinLength ? "text-[#0F7B4F] font-medium" : "text-[#526058]"
-                }`}
-              >
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span>Tối thiểu 8 ký tự</span>
-              </li>
-              {currentPassword.length > 0 && (
-                <li
-                  className={`flex items-center gap-1.5 ${
-                    isDifferentFromCurrent ? "text-[#0F7B4F] font-medium" : "text-[#526058]"
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                  <span>Khác với mật khẩu hiện tại</span>
-                </li>
-              )}
-              <li
-                className={`flex items-center gap-1.5 ${
-                  isConfirmMatched ? "text-[#0F7B4F] font-medium" : "text-[#526058]"
-                }`}
-              >
-                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span>Xác nhận mật khẩu trùng khớp</span>
-              </li>
-            </ul>
+            <PasswordStrengthChecklist
+              password={newPassword}
+              identifier={user?.identifier}
+              currentPassword={currentPassword}
+              confirmPassword={confirmPassword}
+              showCurrentDiffCheck
+              showConfirmCheck
+            />
           )}
         </div>
 

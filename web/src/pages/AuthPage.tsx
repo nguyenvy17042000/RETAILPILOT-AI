@@ -11,8 +11,10 @@ import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
 
 import { AlertBanner } from "../components/AlertBanner";
 import { LegalModal, type LegalDocKind } from "../components/LegalModal";
+import { PasswordStrengthChecklist } from "../components/PasswordStrengthChecklist";
 import { ApiError } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { PASSWORD_POLICY_HINT, validateNewPassword } from "../lib/passwordPolicy";
 import { parsePlanCode, setPreferredPlan } from "../lib/planIntent";
 
 export interface AuthPageProps {
@@ -117,10 +119,12 @@ export function AuthPage({ mode }: AuthPageProps) {
       } else if (!EMAIL_RE.test(cleanedIdentifier)) {
         nextErrors.identifier = "Vui lòng nhập địa chỉ email hợp lệ (ví dụ: ten@cuahang.vn).";
       }
-      if (!password) {
-        nextErrors.password = "Vui lòng tạo mật khẩu.";
-      } else if (password.length < 8) {
-        nextErrors.password = "Mật khẩu cần có ít nhất 8 ký tự.";
+      const pwdError = validateNewPassword(password, {
+        identifier: cleanedIdentifier,
+        fieldLabel: "Mật khẩu",
+      });
+      if (pwdError) {
+        nextErrors.password = pwdError;
       }
     } else {
       if (!cleanedIdentifier) {
@@ -383,7 +387,7 @@ export function AuthPage({ mode }: AuthPageProps) {
                     setPassword(e.target.value);
                     clearFieldError("password");
                   }}
-                  placeholder={isRegister ? "Tối thiểu 8 ký tự" : "Nhập mật khẩu"}
+                  placeholder={isRegister ? PASSWORD_POLICY_HINT : "Nhập mật khẩu"}
                   className={`w-full min-h-[44px] pl-3.5 pr-11 rounded-[10px] border text-sm transition-colors duration-150 ${inputToneClass(
                     Boolean(fieldErrors.password)
                   )}`}
@@ -405,6 +409,9 @@ export function AuthPage({ mode }: AuthPageProps) {
                 <p id="auth-password-error" role="alert" className="text-xs text-[#C0362C]">
                   {fieldErrors.password}
                 </p>
+              )}
+              {isRegister && password.length > 0 && (
+                <PasswordStrengthChecklist password={password} identifier={identifier} />
               )}
 
               {!isRegister && (

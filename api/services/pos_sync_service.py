@@ -8,6 +8,7 @@ import hmac
 import io
 import json
 import logging
+import math
 import re
 import secrets
 import time
@@ -125,29 +126,67 @@ def _generate_local_test_pos_bundle(
     provider: str,
     retailer_name: str,
 ) -> tuple[tuple[str, bytes], tuple[str, bytes], tuple[str, bytes]]:
-    """Build a realistic single-branch grocery Excel bundle for local POS sync testing."""
+    """Build a realistic single-branch grocery Excel bundle for local POS sync & demo mode.
+
+    Starts cleanly on the 1st of the month 7 months prior to today (~7.5 months total) with
+    12 everyday Vietnamese grocery SKUs exhibiting genuine growth momentum, weekend/payday
+    rhythms, and realistic stock health (urgent low-stock, healthy, and overstock items) so
+    Walk-forward ML genuinely outperforms the flat 3-month average on trending items.
+    """
     today = date.today()
+    start_year, start_month = today.year, today.month - 7
+    while start_month <= 0:
+        start_month += 12
+        start_year -= 1
+    start_dt = date(start_year, start_month, 1)
+    total_days = (today - start_dt).days
+
+    # (sku, name, unit, cost, price, stock, pack, moq, supplier, lead, base_daily, monthly_growth, seasonal_amp, phase)
     skus = [
-        ("POS-MI01", "Mì Hảo Hảo tôm chua cay (thùng 30 gói)", "Thùng", 96_000, 118_000, 3, 1, 2, "NPP Ánh Dương", 1, 2.8),
-        ("POS-SU01", "Sữa tươi Vinamilk 180ml (lốc 4)", "Lốc", 26_500, 33_000, 5, 6, 6, "NPP Sữa Minh", 1, 4.2),
-        ("POS-DA01", "Dầu ăn Neptune Gold 1L", "Chai", 48_000, 59_000, 4, 6, 6, "NPP Ánh Dương", 2, 1.9),
-        ("POS-TR01", "Trứng gà tươi CP (vỉ 10 quả)", "Vỉ", 28_000, 35_000, 4, 5, 5, "NPP Thực Phẩm An Khang", 1, 3.6),
-        ("POS-BI01", "Bia Tiger thùng 24 lon 330ml", "Thùng", 325_000, 375_000, 26, 1, 2, "Đại lý Nước 24h", 1, 0.45),
-        ("POS-OG01", "Bột giặt Omo 800g", "Túi", 39_000, 48_000, 38, 6, 6, "NPP Hóa Mỹ Phẩm Gia Đình", 2, 0.35),
-        ("POS-NM01", "Nước mắm Nam Ngư 500ml", "Chai", 24_000, 31_000, 6, 6, 6, "NPP Ánh Dương", 2, 1.8),
-        ("POS-NN01", "Nước ngọt Coca-Cola (lốc 6 lon)", "Lốc", 46_000, 56_000, 5, 4, 4, "Đại lý Nước 24h", 1, 2.4),
+        ("POS-MI01", "Mì Hảo Hảo tôm chua cay (thùng 30 gói)", "Thùng", 96_000, 118_000, 6, 1, 2, "NPP Ánh Dương", 1, 1.75, 0.065, 0.04, 0.0),
+        ("POS-SU01", "Sữa tươi Vinamilk 180ml (lốc 4)", "Lốc", 26_500, 33_000, 9, 6, 6, "NPP Sữa Minh", 1, 2.70, 0.075, 0.05, 0.5),
+        ("POS-DA01", "Dầu ăn Neptune Gold 1L", "Chai", 48_000, 59_000, 20, 6, 6, "NPP Ánh Dương", 2, 1.10, 0.045, 0.04, 1.0),
+        ("POS-TR01", "Trứng gà tươi CP (vỉ 10 quả)", "Vỉ", 28_000, 35_000, 8, 5, 5, "NPP Thực Phẩm An Khang", 1, 2.35, 0.060, 0.05, 1.4),
+        ("POS-BI01", "Bia Tiger thùng 24 lon 330ml", "Thùng", 325_000, 375_000, 28, 1, 2, "Đại lý Nước 24h", 1, 0.52, -0.040, 0.06, 0.2),
+        ("POS-OG01", "Bột giặt Omo 800g", "Túi", 39_000, 48_000, 42, 6, 6, "NPP Hóa Mỹ Phẩm Gia Đình", 2, 0.50, -0.025, 0.04, 1.7),
+        ("POS-NM01", "Nước mắm Nam Ngư 500ml", "Chai", 24_000, 31_000, 22, 6, 6, "NPP Ánh Dương", 2, 1.15, 0.040, 0.04, 0.8),
+        ("POS-NN01", "Nước ngọt Coca-Cola (lốc 6 lon)", "Lốc", 46_000, 56_000, 6, 4, 4, "Đại lý Nước 24h", 1, 1.65, 0.070, 0.05, 1.1),
+        ("POS-GA01", "Gạo ST25 thơm dẻo (túi 5kg)", "Túi", 148_000, 178_000, 3, 2, 2, "NPP Thực Phẩm An Khang", 2, 0.72, 0.055, 0.04, 0.3),
+        ("POS-CF01", "Cà phê hòa tan G7 3in1 (hộp 18 gói)", "Hộp", 52_000, 65_000, 24, 6, 6, "NPP Ánh Dương", 1, 1.05, 0.050, 0.05, 0.6),
+        ("POS-DU01", "Đường tinh luyện Biên Hòa 1kg", "Gói", 22_000, 28_000, 26, 6, 6, "NPP Thực Phẩm An Khang", 1, 1.25, 0.030, 0.03, 1.2),
+        ("POS-NS01", "Nước khoáng LaVie 500ml (thùng 24 chai)", "Thùng", 82_000, 102_000, 18, 2, 2, "Đại lý Nước 24h", 1, 0.95, 0.055, 0.05, 0.9),
     ]
 
     sales_rows: list[list[Any]] = []
     inv_no = 1
-    # ~7.5 months so even local test-mode POS sync unlocks full Walk-forward ML (>= 6 complete months)
-    for day_offset in range(225, -1, -1):
-        dt = today - timedelta(days=day_offset)
+    for step in range(total_days + 1):
+        dt = start_dt + timedelta(days=step)
         dt_str = dt.isoformat()
+        month_progress = step / 30.4375
         is_weekend = dt.weekday() >= 5
-        for sku, name, unit, _cost, price, _stock, _pack, _moq, _sup, _lead, daily in skus:
-            mult = 1.25 if is_weekend else 1.0
-            qty = max(1, int(round(daily * mult))) if (day_offset % 2 == 0 or daily >= 1.0) else 0
+        payday_boost = 1.10 if (dt.day <= 4 or 15 <= dt.day <= 17) else 1.0
+        for idx, (
+            sku,
+            name,
+            unit,
+            _cost,
+            price,
+            _stock,
+            _pack,
+            _moq,
+            _sup,
+            _lead,
+            base_daily,
+            growth,
+            seasonal_amp,
+            phase,
+        ) in enumerate(skus):
+            trend = (1.0 + growth) ** month_progress
+            seasonal = 1.0 + seasonal_amp * math.sin((2.0 * math.pi * month_progress / 6.0) + phase)
+            wk_mult = 1.22 if is_weekend else 0.94
+            expected = base_daily * trend * seasonal * wk_mult * payday_boost
+            ripple = ((step * 17 + idx * 31) % 10) / 10.0
+            qty = int(math.floor(expected + ripple))
             if qty <= 0:
                 continue
             sales_rows.append(
@@ -165,11 +204,11 @@ def _generate_local_test_pos_bundle(
 
     stock_rows = [
         [sku, name, unit, stock, 0, today.isoformat()]
-        for sku, name, unit, _c, _p, stock, _pk, _m, _s, _l, _d in skus
+        for sku, name, unit, _c, _p, stock, *_rest in skus
     ]
     terms_rows = [
         [sku, unit, cost, pack, moq, supplier, lead]
-        for sku, _n, unit, cost, _p, _st, pack, moq, supplier, lead, _d in skus
+        for sku, _n, unit, cost, _p, _st, pack, moq, supplier, lead, *_rest in skus
     ]
 
     slug = (retailer_name or provider).strip().replace(" ", "_").lower()[:24]
