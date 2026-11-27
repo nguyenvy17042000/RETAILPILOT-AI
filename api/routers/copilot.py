@@ -1230,6 +1230,14 @@ def copilot_ask_stream(
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     """True SSE streaming Agentic Copilot endpoint emitting live tool steps, cards, and text tokens."""
+    from api.services.public_sandbox import is_public_sandbox_user
+
+    if is_public_sandbox_user(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chế độ xem thử chỉ hỗ trợ các câu hỏi gợi ý sẵn. Tạo tài khoản miễn phí 14 ngày để trò chuyện tự do với Trợ lý AI.",
+            headers={"X-Error-Code": "DEMO_READONLY"},
+        )
     t0 = time.perf_counter()
     settings, user_role, session, history, items, meta, snapshot_dict, sku_overrides = _prepare_copilot_turn(
         payload=payload,
@@ -1382,6 +1390,14 @@ def copilot_ask(
     db: Session = Depends(get_db),
 ) -> CopilotAskResponse:
     """Answer store questions using the Agentic Copilot v3 orchestrator (JSON backward-compatible)."""
+    from api.services.public_sandbox import is_public_sandbox_user
+
+    if is_public_sandbox_user(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Chế độ xem thử chỉ hỗ trợ các câu hỏi gợi ý sẵn. Tạo tài khoản miễn phí 14 ngày để trò chuyện tự do với Trợ lý AI.",
+            headers={"X-Error-Code": "DEMO_READONLY"},
+        )
     t0 = time.perf_counter()
     settings, user_role, session, history, items, meta, snapshot_dict, sku_overrides = _prepare_copilot_turn(
         payload=payload,
@@ -1496,4 +1512,41 @@ def copilot_simulate_budget(
         action=action,
         actions=actions,
         data_scope_note=data_scope_note,
+    )
+
+
+@router.post("/public-demo-ask")
+def copilot_public_demo_ask(
+    payload: CopilotAskRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    store: Store = Depends(get_current_store),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Zero-LLM, zero-DB-write deterministic Copilot answers for curated public sandbox demo prompts."""
+    from api.services.public_sandbox import (
+        build_public_sandbox_copilot_reply,
+        is_public_sandbox_user,
+    )
+    from api.services.rate_limit import extract_client_ip
+
+    if not is_public_sandbox_user(user):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Endpoint này chỉ dành cho phiên xem thử cửa hàng mẫu.",
+        )
+    enforce_rate_limit(
+        request,
+        bucket="sandbox_copilot_ask",
+        subject=extract_client_ip(request),
+        limit=15,
+        window_seconds=60,
+        detail="Bạn đang hỏi Trợ lý AI trong chế độ xem thử quá nhanh. Vui lòng đợi ít giây.",
+    )
+    return build_public_sandbox_copilot_reply(
+        db=db,
+        store=store,
+        question=payload.question,
+        horizon_days=payload.horizon_days,
+        budget_vnd=float(payload.current_budget_vnd or store.default_budget_vnd or 6_000_000),
     )

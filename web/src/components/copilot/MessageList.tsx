@@ -207,9 +207,13 @@ export function MessageList({
     };
   }, []);
 
-  // Keep latest message / streaming update scrolled into view
+  // Keep latest message / streaming update scrolled into view (never scroll empty WelcomeState down)
   useEffect(() => {
-    if (messageEndRef.current && typeof messageEndRef.current.scrollIntoView === "function") {
+    if (
+      (messages.length > 0 || isStreaming) &&
+      messageEndRef.current &&
+      typeof messageEndRef.current.scrollIntoView === "function"
+    ) {
       messageEndRef.current.scrollIntoView({ behavior: "smooth", block: "end" });
     }
   }, [messages.length, isStreaming, liveCards.length, streamingText]);

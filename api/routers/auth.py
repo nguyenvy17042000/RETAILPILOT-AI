@@ -906,7 +906,11 @@ def login(
     )
 
     user = db.scalar(select(User).where(User.identifier == payload.identifier))
-    if user is None or getattr(user, "deleted_at", None) is not None:
+    if (
+        user is None
+        or getattr(user, "deleted_at", None) is not None
+        or (getattr(user, "role", "") or "").strip().lower() == "demo_guest"
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Sai tài khoản hoặc mật khẩu.",
@@ -1069,6 +1073,44 @@ def login(
     )
 
 
+@router.post("/public-demo", response_model=AuthResponse)
+def enter_public_demo_sandbox(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
+    """Issue a stateless, server-enforced read-only JWT cookie for the shared 7.5-month demo store."""
+    settings = get_app_settings(request)
+    client_ip = extract_client_ip(request)
+    enforce_rate_limit(
+        request,
+        bucket="public_demo_enter",
+        subject=client_ip,
+        limit=20,
+        window_seconds=60,
+        detail="Bạn mở chế độ xem thử quá nhanh. Vui lòng thử lại sau ít giây.",
+    )
+    from api.services.public_sandbox import ensure_public_sandbox_workspace
+
+    user, store, subscription = ensure_public_sandbox_workspace(db, settings)
+    token = create_access_token(
+        user.id,
+        settings=settings,
+        store_id=store.id,
+        expires_delta=timedelta(hours=4),
+        token_version=int(getattr(user, "token_version", 0) or 0),
+        session_id=None,
+        sandbox=True,
+    )
+    _set_session_cookie(response, token, settings)
+    return AuthResponse(
+        access_token=token,
+        user=UserOut.model_validate(user),
+        store=_serialize_store_out(db, store),
+        subscription=SubscriptionOut.from_model(subscription),
+    )
+
+
 @router.post("/logout", response_model=LogoutResponse)
 def logout(
     request: Request,
@@ -1081,6 +1123,9 @@ def logout(
     if raw_token:
         try:
             payload = decode_access_token(raw_token, settings=settings)
+            if payload.get("sbx"):
+                _clear_session_cookie(response, settings)
+                return LogoutResponse()
             uid = int(payload.get("sub") or 0)
             if uid > 0:
                 user = db.scalar(select(User).where(User.id == uid))

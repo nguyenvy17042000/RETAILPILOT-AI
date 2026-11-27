@@ -8,10 +8,12 @@ import {
   FileSpreadsheet,
   Lock,
   Package,
+  Play,
   Send,
   ShieldCheck,
   ShoppingCart,
   SlidersHorizontal,
+  Sparkles,
   TrendingUp,
   Upload,
   Wallet,
@@ -159,6 +161,66 @@ const SAMPLE_PRESETS: SampleBudgetPreset[] = [
   },
 ];
 
+const SHOWCASE_SCREENS = [
+  {
+    id: "dashboard",
+    label: "1. Dự báo bán hàng",
+    title: "Đọc ngay doanh thu 7 ngày tới, hàng sắp hết và hàng tồn nhiều trong 5 giây",
+    caption:
+      "Ảnh chụp thật giao diện Dự báo trên cửa hàng tạp hóa mẫu (7,5 tháng dữ liệu): dự báo 11,79 triệu, cảnh báo 5 món sắp hết sớm nhất trong 1,8 ngày và 10,7 triệu vốn đang nằm trong 2 món tồn lâu.",
+    image: "/showcase/dashboard.png",
+    icon: TrendingUp,
+  },
+  {
+    id: "orders",
+    label: "2. Nhập hàng theo vốn",
+    title: "Nhập số tiền bạn có — hệ thống chọn đúng món ưu tiên & số lượng vừa khít vốn",
+    caption:
+      "Ảnh chụp thật giao diện Nhập hàng: nhập trực tiếp số vốn dự chi (hoặc chọn nhanh 3tr / 5tr / 10tr), xem ngay 5 mặt hàng cần nhập, lãi gộp dự kiến và nút So sánh với phương án khác.",
+    image: "/showcase/orders.png",
+    icon: ShoppingCart,
+  },
+  {
+    id: "products",
+    label: "3. Phân tích hàng hóa",
+    title: "Phân loại rõ 4 nhóm trạng thái & máy tính xả hàng không bị lỗ",
+    caption:
+      "Ảnh chụp thật giao diện Hàng hóa: tách gọn Sắp hết, Tồn nhiều, Ổn định với hành động riêng theo từng trạng thái (Nhập thêm / Xử lý hàng tồn / Chi tiết).",
+    image: "/showcase/products.png",
+    icon: Package,
+  },
+  {
+    id: "assistant",
+    label: "4. Trợ lý AI theo ngữ cảnh",
+    title: "Mở ngay ngăn kéo Trợ lý AI trên màn hình đang xem mà không mất ngữ cảnh",
+    caption:
+      "Ảnh chụp thật Trợ lý AI: đọc trực tiếp tồn kho & khung ngày đang chọn để trả lời bằng tiếng Việt dễ hiểu, kèm nút 1 chạm Ẩn giá vốn.",
+    image: "/showcase/assistant.png",
+    icon: Sparkles,
+  },
+] as const;
+
+const BENCHMARK_PROOFS = [
+  {
+    value: "91,2%",
+    label: "Độ khớp tổng lượng bán dự báo 7 ngày",
+    detail:
+      "Sai số WAPE 8,78% trên bộ dữ liệu tạp hóa mẫu 39 mặt hàng · 7.915 dòng hóa đơn (8 tháng, kiểm thử cuốn chiếu 4 mốc thời gian), thấp hơn trung bình 28 ngày (9,55%).",
+  },
+  {
+    value: "99,95%",
+    label: "Mức dùng sát ngân sách, 0 lỗi biên âm",
+    detail:
+      "Thử nghiệm chia vốn 6.000.000đ chi sát 5.997.000đ cho 15 mặt hàng ưu tiên, tuân thủ quy cách kiện/MOQ và chặn 100% mặt hàng có giá nhập ≥ giá bán.",
+  },
+  {
+    value: "3 tệp mẫu",
+    label: "Tự ghép cột từ nhiều phần mềm POS",
+    detail:
+      "Hỗ trợ kết nối tự động KiotViet hoặc tải tệp Excel/CSV từ Sapo, MISA eShop, Sổ Bán Hàng, iPOS kèm bộ 3 tệp mẫu đồng bộ mã hàng và hỗ trợ kỹ thuật trong ứng dụng.",
+  },
+] as const;
+
 const CORE_QUESTIONS = [
   {
     icon: TrendingUp,
@@ -249,6 +311,8 @@ const FALLBACK_PRICING_QUERY_CLIENT = new QueryClient({
 export function LandingPage() {
   const [selectedPresetId, setSelectedPresetId] = useState<SampleBudgetPreset["id"]>("5m");
   const [showAllSampleItems, setShowAllSampleItems] = useState(false);
+  const [activeShowcaseId, setActiveShowcaseId] =
+    useState<(typeof SHOWCASE_SCREENS)[number]["id"]>("dashboard");
 
   const existingQueryClient = useContext(QueryClientContext);
   const pricingQuery = useQuery<PricingResponse>(
@@ -322,26 +386,27 @@ export function LandingPage() {
                 Xem dự báo nhu cầu, phát hiện hàng sắp hết và lập đơn nhập gửi nhà cung cấp trong vài phút.
               </p>
 
-              <div className="flex flex-col sm:flex-row gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
-                  to="/register"
-                  className="min-h-[46px] px-6 rounded-[10px] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors duration-150"
+                  to="/demo"
+                  className="min-h-[46px] px-5 rounded-[10px] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors duration-150"
                 >
-                  <span>Dùng thử miễn phí {trialDays} ngày</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                  <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
+                  <span>Xem thử cửa hàng mẫu</span>
                 </Link>
                 <Link
-                  to="/pricing"
-                  className="min-h-[46px] px-5 rounded-[10px] bg-[#0B613E] hover:bg-[#094F32] text-[#FFFFFF] border border-[#FFFFFF]/20 text-sm font-medium inline-flex items-center justify-center transition-colors duration-150"
+                  to="/register"
+                  className="min-h-[46px] px-5 rounded-[10px] bg-[#0B613E] hover:bg-[#094F32] text-[#FFFFFF] border border-[#FFFFFF]/25 text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors duration-150"
                 >
-                  Xem bảng giá
+                  <span>Dùng thử {trialDays} ngày</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
                 </Link>
               </div>
 
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-[#E4F3EB]">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                  <span>Không cần thẻ thanh toán</span>
+                  <span>Vào xem thử ngay, không cần đăng ký</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
@@ -484,6 +549,120 @@ export function LandingPage() {
                   {activePreset.budgetNote}
                 </p>
               </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Real Product Screenshots Showcase + Interactive Sandbox CTA */}
+        <section
+          aria-label="Giao diện thực tế của RetailPilot AI"
+          className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[16px] p-5 sm:p-8 space-y-6"
+        >
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="max-w-[640px] space-y-1.5">
+              <p className="text-xs font-semibold uppercase tracking-[0.04em] text-[#0F7B4F]">
+                Giao diện thực tế trong ứng dụng
+              </p>
+              <h2 className="text-2xl font-semibold tracking-[-0.015em] text-[#111C16]">
+                Xem tận mắt 4 màn hình cốt lõi — hoặc bấm thử ngay không cần đăng ký
+              </h2>
+              <p className="text-sm text-[#526058] leading-relaxed">
+                Toàn bộ ảnh chụp dưới đây được lấy trực tiếp từ ứng dụng đang chạy với bộ dữ liệu
+                cửa hàng tạp hóa mẫu 7,5 tháng.
+              </p>
+            </div>
+            <Link
+              to="/demo"
+              className="min-h-[42px] px-4 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Play className="w-3.5 h-3.5 fill-current shrink-0" aria-hidden="true" />
+              <span>Mở cửa hàng mẫu để bấm thử</span>
+            </Link>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Chọn màn hình thực tế"
+            className="grid grid-cols-2 lg:grid-cols-4 gap-2"
+          >
+            {SHOWCASE_SCREENS.map((screen) => {
+              const Icon = screen.icon;
+              const isActive = screen.id === activeShowcaseId;
+              return (
+                <button
+                  key={screen.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveShowcaseId(screen.id)}
+                  className={`min-h-[42px] px-3.5 rounded-[10px] border text-left text-xs sm:text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                    isActive
+                      ? "bg-[#EBF4EF] border-[#0F7B4F] text-[#0F7B4F]"
+                      : "bg-[#F6F7F6] border-[#E3E7E4] text-[#526058] hover:bg-[#FFFFFF] hover:text-[#111C16]"
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                  <span className="truncate">{screen.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {(() => {
+            const activeScreen =
+              SHOWCASE_SCREENS.find((s) => s.id === activeShowcaseId) ?? SHOWCASE_SCREENS[0];
+            return (
+              <div className="space-y-3">
+                <div className="rounded-[12px] border border-[#E3E7E4] bg-[#F6F7F6] overflow-hidden shadow-[0_6px_24px_rgba(17,28,22,0.06)]">
+                  <img
+                    src={activeScreen.image}
+                    alt={activeScreen.title}
+                    loading="lazy"
+                    className="w-full h-auto block"
+                  />
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-sm font-semibold text-[#111C16]">{activeScreen.title}</p>
+                    <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
+                      {activeScreen.caption}
+                    </p>
+                  </div>
+                  <Link
+                    to="/demo"
+                    className="text-xs sm:text-sm font-semibold text-[#0F7B4F] hover:text-[#0B613E] inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <span>Tự bấm thử màn hình này</span>
+                    <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.8} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Honest, Verifiable Benchmark Proof (Explicitly labeled as sample dataset) */}
+          <div className="pt-6 border-t border-[#E3E7E4] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-semibold text-[#111C16]">
+                Kết quả kiểm chứng kỹ thuật trên bộ dữ liệu mẫu
+              </h3>
+              <span className="px-2.5 py-1 rounded-[7px] bg-[#F6F7F6] border border-[#E3E7E4] text-[11px] font-medium text-[#526058]">
+                Số liệu kiểm thử nội bộ · Không phải đánh giá khách hàng thật
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {BENCHMARK_PROOFS.map((proof) => (
+                <div
+                  key={proof.label}
+                  className="rounded-[12px] bg-[#F8FAF9] border border-[#E3E7E4] p-4 space-y-1.5"
+                >
+                  <p className="text-2xl font-bold text-[#0F7B4F] tnum leading-tight">
+                    {proof.value}
+                  </p>
+                  <p className="text-sm font-semibold text-[#111C16]">{proof.label}</p>
+                  <p className="text-xs text-[#526058] leading-relaxed">{proof.detail}</p>
+                </div>
+              ))}
             </div>
           </div>
         </section>

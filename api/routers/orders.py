@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
-from api.auth import get_app_settings, get_current_store, require_active_subscription, require_store_owner
+from api.auth import get_app_settings, get_current_store, get_current_user, require_active_subscription, require_store_owner
 from api.db import get_db
 from api.models import (
     AnalysisSnapshot,
@@ -981,15 +981,22 @@ def _reconstruct_opt_result_from_order(order: PurchaseOrder) -> tuple[Optimizati
 def optimize_order(
     payload: OrderOptimizeRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     store: Store = Depends(get_current_store),
     _sub: Subscription = Depends(require_active_subscription),
     db: Session = Depends(get_db),
 ) -> OrderOptimizeResponse:
     """Compute preset budgets, optimal/manual SKU quantities, supplier groups, and Zalo previews."""
+    from api.services.public_sandbox import is_public_sandbox_user
+    from api.services.rate_limit import extract_client_ip
+
+    rl_subject = (
+        f"sbx:{extract_client_ip(request)}" if is_public_sandbox_user(user) else f"store:{store.id}"
+    )
     enforce_rate_limit(
         request,
         bucket="orders_optimize",
-        subject=f"store:{store.id}",
+        subject=rl_subject,
         limit=20,
         window_seconds=60,
         detail="Bạn đang tối ưu đơn nhập quá nhanh. Vui lòng đợi ít giây rồi thử lại.",
@@ -1035,15 +1042,22 @@ def _derive_comparison_budgets(recommended_spend: float, default_budget: float) 
 def compare_order_budgets(
     payload: OrderCompareBudgetsRequest,
     request: Request,
+    user: User = Depends(get_current_user),
     store: Store = Depends(get_current_store),
     _sub: Subscription = Depends(require_active_subscription),
     db: Session = Depends(get_db),
 ) -> OrderCompareBudgetsResponse:
     """Run real OR-Tools MIP across multiple budget tiers and return stockout trade-offs."""
+    from api.services.public_sandbox import is_public_sandbox_user
+    from api.services.rate_limit import extract_client_ip
+
+    rl_subject = (
+        f"sbx:{extract_client_ip(request)}" if is_public_sandbox_user(user) else f"store:{store.id}"
+    )
     enforce_rate_limit(
         request,
         bucket="orders_compare_budgets",
-        subject=f"store:{store.id}",
+        subject=rl_subject,
         limit=15,
         window_seconds=60,
         detail="Bạn đang so sánh kịch bản ngân sách quá nhanh. Vui lòng đợi ít giây rồi thử lại.",

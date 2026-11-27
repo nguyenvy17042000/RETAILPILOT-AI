@@ -366,6 +366,7 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
   const isEmailVerified = Boolean(user) && user?.email_verified !== false;
   const isOwner = Boolean(user) && normalizedRole === "owner";
   const isStaff = Boolean(user) && normalizedRole === "staff";
+  const isPublicSandbox = Boolean(user) && normalizedRole === "demo_guest";
 
   const [sessions, setSessions] = useState<PersistedChatSessionOut[]>([]);
   const [sessionsLoading, setSessionsLoading] = useState(false);
@@ -431,7 +432,7 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
 
   const refreshSessions = useCallback(async (): Promise<PersistedChatSessionOut[]> => {
     const gen = tenantGenRef.current;
-    if (!store?.id || !user?.id || !isEmailVerified) {
+    if (!store?.id || !user?.id || !isEmailVerified || isPublicSandbox) {
       setSessions([]);
       sessionsRef.current = [];
       return [];
@@ -455,7 +456,7 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
         setSessionsLoading(false);
       }
     }
-  }, [store?.id, user?.id, isEmailVerified]);
+  }, [store?.id, user?.id, isEmailVerified, isPublicSandbox]);
 
   const refreshMemories = useCallback(async (): Promise<StoreMemoryOut[]> => {
     const gen = tenantGenRef.current;
@@ -743,6 +744,63 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
           messagesRef.current = next;
           return next;
         });
+      }
+
+      if (isPublicSandbox) {
+        isStreamingRef.current = true;
+        setIsStreaming(true);
+        try {
+          const sandboxRes = await apiRequest<{
+            answer: string;
+            mode: string;
+            suggested_questions?: string[];
+          }>("/api/v1/copilot/public-demo-ask", {
+            method: "POST",
+            json: {
+              question: trimmed,
+              horizon_days: horizonDays,
+              current_budget_vnd: effectiveBudgetVnd,
+              current_page: opts?.currentPage ?? resolveCurrentPageKey(location.pathname),
+            },
+          });
+          const assistantMsg: CopilotChatMessage = {
+            id: `sandbox-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            role: "assistant",
+            text: sandboxRes.answer,
+            mode: "internal",
+            followUps: Array.isArray(sandboxRes.suggested_questions)
+              ? sandboxRes.suggested_questions
+              : [],
+            dataScopeNote: "Chế độ xem thử cửa hàng mẫu (7,5 tháng · không tốn lượt AI).",
+            createdAt: new Date().toISOString(),
+          };
+          setMessages((prev) => {
+            const next = [...prev, assistantMsg];
+            messagesRef.current = next;
+            return next;
+          });
+        } catch (err) {
+          const detail =
+            err instanceof ApiError
+              ? err.detail
+              : "Không thể trả lời lúc này. Vui lòng thử lại sau ít giây.";
+          const errMsg: CopilotChatMessage = {
+            id: `sandbox-err-${Date.now()}`,
+            role: "assistant",
+            text: detail,
+            isError: true,
+            createdAt: new Date().toISOString(),
+          };
+          setMessages((prev) => {
+            const next = [...prev, errMsg];
+            messagesRef.current = next;
+            return next;
+          });
+        } finally {
+          isStreamingRef.current = false;
+          setIsStreaming(false);
+        }
+        return;
       }
 
       const currentSessionId = activeSessionIdRef.current;
@@ -1185,6 +1243,7 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
     },
     [
       isExpired,
+      isPublicSandbox,
       horizonDays,
       effectiveBudgetVnd,
       location.pathname,

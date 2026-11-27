@@ -704,7 +704,7 @@ function normalizeSourceNote(note?: string | null): string | null {
 }
 
 export function OrdersPage() {
-  const { user, store, loading: authLoading, isExpired, refreshMe } = useAuth();
+  const { user, store, loading: authLoading, isExpired, isPublicSandbox, refreshMe } = useAuth();
   const isStaff = user?.role === "staff";
   const isKiotVietConnected = Boolean(store?.pos_sync_summary?.connected);
   const {
@@ -3264,21 +3264,30 @@ export function OrdersPage() {
             {effectiveSupplierGroups.length > 0 && (
               <div className="pt-3.5 border-t border-[#E3E7E4] space-y-2.5">
                 <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
-                  {!confirmedOrder && (
-                    <button
-                      type="button"
-                      disabled={isStep2Busy}
-                      onClick={() => void handleConfirmOrder()}
-                      className="min-h-[42px] px-5 rounded-[9px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-50 disabled:cursor-not-allowed text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      <ShoppingCart className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                      <span>
-                        {confirmMutation.isPending
-                          ? "Đang chốt & lưu đơn..."
-                          : "Xác nhận & lưu đơn nhập"}
-                      </span>
-                    </button>
-                  )}
+                  {!confirmedOrder &&
+                    (isPublicSandbox ? (
+                      <Link
+                        to="/register"
+                        className="min-h-[42px] px-5 rounded-[9px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                      >
+                        <ShoppingCart className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                        <span>Tạo tài khoản miễn phí để lưu đơn</span>
+                      </Link>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={isStep2Busy}
+                        onClick={() => void handleConfirmOrder()}
+                        className="min-h-[42px] px-5 rounded-[9px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-50 disabled:cursor-not-allowed text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <ShoppingCart className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                        <span>
+                          {confirmMutation.isPending
+                            ? "Đang chốt & lưu đơn..."
+                            : "Xác nhận & lưu đơn nhập"}
+                        </span>
+                      </button>
+                    ))}
 
                   <div ref={exportMenuRef} className="relative">
                     <button

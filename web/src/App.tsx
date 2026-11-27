@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 
 import { AppShell } from "./components/AppShell";
 import { AuthProvider, useAuth } from "./lib/auth";
@@ -98,12 +99,87 @@ function LegacyRedirect({ to, defaultSearch = "" }: { to: string; defaultSearch?
   return <Navigate to={`${to}${search}${location.hash || ""}`} replace />;
 }
 
+function PublicDemoEntry() {
+  const { user, loading, isPublicSandbox, enterPublicDemo } = useAuth();
+  const navigate = useNavigate();
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (loading) {
+      return;
+    }
+    if (user && !isPublicSandbox) {
+      navigate((user.role || "").toLowerCase() === "admin" ? "/admin" : "/app", { replace: true });
+      return;
+    }
+    if (user && isPublicSandbox) {
+      navigate("/app", { replace: true });
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        await enterPublicDemo();
+        if (!cancelled) {
+          navigate("/app", { replace: true });
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setErrorMsg(
+            err instanceof Error
+              ? err.message
+              : "Chưa thể mở cửa hàng mẫu lúc này. Vui lòng thử lại."
+          );
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [user, loading, isPublicSandbox, enterPublicDemo, navigate]);
+
+  if (errorMsg) {
+    return (
+      <div className="min-h-screen bg-[#F6F7F6] flex items-center justify-center p-6">
+        <div className="max-w-[420px] w-full bg-[#FFFFFF] border border-[#E3E7E4] rounded-[14px] p-6 text-center space-y-4">
+          <p className="text-sm font-semibold text-[#111C16]">Chưa mở được cửa hàng mẫu</p>
+          <p className="text-xs text-[#526058] leading-relaxed">{errorMsg}</p>
+          <div className="flex items-center justify-center gap-2">
+            <Link
+              to="/"
+              className="min-h-[38px] px-4 rounded-[9px] border border-[#E3E7E4] text-xs font-semibold text-[#111C16] inline-flex items-center"
+            >
+              Về trang chủ
+            </Link>
+            <Link
+              to="/register"
+              className="min-h-[38px] px-4 rounded-[9px] bg-[#0F7B4F] text-[#FFFFFF] text-xs font-semibold inline-flex items-center"
+            >
+              Dùng thử 14 ngày
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#F6F7F6] flex items-center justify-center p-6">
+      <div className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] px-5 py-4 text-sm font-medium text-[#526058] inline-flex items-center gap-2.5">
+        <Loader2 className="w-4 h-4 animate-spin text-[#0F7B4F] shrink-0" strokeWidth={1.8} aria-hidden="true" />
+        <span>Đang mở cửa hàng mẫu (7,5 tháng dữ liệu thực tế)...</span>
+      </div>
+    </div>
+  );
+}
+
 export function AppRoutes() {
   return (
     <NotificationProvider>
       <CopilotProvider>
         <Routes>
           <Route path="/" element={<LandingPage />} />
+          <Route path="/demo" element={<PublicDemoEntry />} />
           <Route path="/pricing" element={<PricingPage />} />
           <Route path="/login" element={<AuthPage mode="login" />} />
           <Route path="/register" element={<AuthPage mode="register" />} />

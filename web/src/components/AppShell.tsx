@@ -90,7 +90,8 @@ export interface AppShellProps {
 }
 
 export function AppShell({ children }: AppShellProps) {
-  const { user, store, subscription, isExpired, isPendingActivation, logout, refreshMe } = useAuth();
+  const { user, store, subscription, isExpired, isPendingActivation, isPublicSandbox, logout, refreshMe } =
+    useAuth();
   const { copilotOpen, setCopilotOpen } = useWorkspace();
   const notify = useNotify();
   const queryClient = useQueryClient();
@@ -394,31 +395,57 @@ export function AppShell({ children }: AppShellProps) {
       </div>
 
       <div className="p-1.5 space-y-0.5">
-        {accountMenuItems.map(({ section, label, to, icon: Icon }) => {
-          const isSectionActive = activeAccountSection === section;
-          return (
+        {isPublicSandbox ? (
+          <>
+            <p className="px-3 py-1.5 text-xs text-[#526058] leading-relaxed">
+              Bạn đang xem thử cửa hàng mẫu (chế độ chỉ xem). Tạo tài khoản miễn phí để dùng dữ liệu
+              cửa hàng của bạn.
+            </p>
             <Link
-              key={section}
-              to={to}
+              to="/register"
               role="menuitem"
               onClick={() => setOpenAccountMenu(null)}
-              className={`w-full min-h-[36px] px-3 rounded-[8px] text-sm flex items-center gap-2.5 transition-colors ${
-                isSectionActive
-                  ? "bg-[#EBF4EF] text-[#0F7B4F] font-semibold"
-                  : "hover:bg-[#F6F7F6] text-[#111C16] font-normal"
-              }`}
+              className="w-full min-h-[38px] px-3 rounded-[8px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] font-semibold text-sm flex items-center justify-center transition-colors"
             >
-              <Icon
-                className={`w-4 h-4 shrink-0 ${
-                  isSectionActive ? "text-[#0F7B4F]" : "text-[#526058]"
-                }`}
-                strokeWidth={1.6}
-                aria-hidden="true"
-              />
-              <span>{label}</span>
+              Dùng thử miễn phí 14 ngày
             </Link>
-          );
-        })}
+            <Link
+              to="/login"
+              role="menuitem"
+              onClick={() => setOpenAccountMenu(null)}
+              className="w-full min-h-[36px] px-3 rounded-[8px] hover:bg-[#F6F7F6] text-[#111C16] font-medium text-sm flex items-center gap-2.5 transition-colors"
+            >
+              <User className="w-4 h-4 shrink-0 text-[#526058]" strokeWidth={1.6} aria-hidden="true" />
+              <span>Đăng nhập tài khoản có sẵn</span>
+            </Link>
+          </>
+        ) : (
+          accountMenuItems.map(({ section, label, to, icon: Icon }) => {
+            const isSectionActive = activeAccountSection === section;
+            return (
+              <Link
+                key={section}
+                to={to}
+                role="menuitem"
+                onClick={() => setOpenAccountMenu(null)}
+                className={`w-full min-h-[36px] px-3 rounded-[8px] text-sm flex items-center gap-2.5 transition-colors ${
+                  isSectionActive
+                    ? "bg-[#EBF4EF] text-[#0F7B4F] font-semibold"
+                    : "hover:bg-[#F6F7F6] text-[#111C16] font-normal"
+                }`}
+              >
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    isSectionActive ? "text-[#0F7B4F]" : "text-[#526058]"
+                  }`}
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+                <span>{label}</span>
+              </Link>
+            );
+          })
+        )}
 
         <Link
           to="/help"
@@ -435,11 +462,18 @@ export function AppShell({ children }: AppShellProps) {
         <button
           type="button"
           role="menuitem"
-          onClick={() => void handleLogout()}
+          onClick={() => {
+            if (isPublicSandbox) {
+              setOpenAccountMenu(null);
+              void logout().then(() => navigate("/", { replace: true }));
+            } else {
+              void handleLogout();
+            }
+          }}
           className="w-full min-h-[36px] px-3 rounded-[8px] hover:bg-[#FEF2F2] text-sm font-medium text-[#C0362C] flex items-center gap-2.5 transition-colors cursor-pointer"
         >
           <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-          <span>Đăng xuất</span>
+          <span>{isPublicSandbox ? "Thoát chế độ xem thử" : "Đăng xuất"}</span>
         </button>
       </div>
     </div>

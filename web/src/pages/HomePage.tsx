@@ -357,6 +357,22 @@ export function HomePage() {
     ]
   );
 
+  const observedSalesDays = forecast?.reliability?.observed_sales_days ?? 0;
+  const remainingLearningDays = Math.max(1, 14 - observedSalesDays);
+  const learningProgressPct = Math.min(100, Math.max(8, Math.round((observedSalesDays / 14) * 100)));
+  const isLearningShortHistory =
+    !isExpired &&
+    !isDemoMode &&
+    Boolean(
+      forecast?.reliability?.readiness_status || store?.active_dataset_summary?.readiness_status
+    ) &&
+    readinessInfo.status === "insufficient";
+
+  const normalizedBaselineLabel = useMemo(() => {
+    const raw = (baselineLabel || "mức trung bình gần đây").trim();
+    return raw.replace(/^so với\s+/i, "").trim() || "mức trung bình gần đây";
+  }, [baselineLabel]);
+
   const urgentTopItems = useMemo(
     () => [...reorderItems].sort((a, b) => a.days_of_cover - b.days_of_cover).slice(0, 3),
     [reorderItems]
@@ -459,7 +475,8 @@ export function HomePage() {
         />
       ) : data ? (
         <>
-          {/* Card 1: Primary Forecast Revenue & Clean Comparison Chart */}
+          {/* Card 1: Primary Forecast Revenue & Clean Comparison Chart (hidden when < 14 days learning mode) */}
+          {!isLearningShortHistory && (
           <section
             aria-label="So sánh doanh thu dự báo"
             className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[14px] p-5 sm:p-6 space-y-4"
@@ -507,7 +524,7 @@ export function HomePage() {
                           <span>
                             {deltaPct >= 0 ? "Tăng" : "Giảm"}{" "}
                             {Math.abs(deltaPct).toFixed(1).replace(".", ",")}% so với{" "}
-                            {baselineLabel || "mức trung bình gần đây"}
+                            {normalizedBaselineLabel}
                           </span>
                         </span>
                       ) : (
@@ -676,6 +693,7 @@ export function HomePage() {
               </Link>
             </div>
           </section>
+          )}
 
           {/* Row 2: 2 Focused Inventory Risk Cards (Low Stock + Overstock) */}
           <section
@@ -947,6 +965,86 @@ export function HomePage() {
               </>
             )}
           </section>
+
+          {/* Short-History Learning Card (< 14 days): placed AFTER immediately-working restock/capital cards */}
+          {isLearningShortHistory && (
+            <section
+              aria-label="Hệ thống đang học dữ liệu bán hàng"
+              className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[14px] p-5 sm:p-6 space-y-4"
+            >
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div className="space-y-1 max-w-[640px]">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-[6px] bg-[#EBF4EF] border border-[#C6DFD2] text-[#0F7B4F] text-[11px] font-semibold tnum">
+                    Hệ thống đang học dữ liệu · {observedSalesDays}/14 ngày
+                  </span>
+                  <h2 className="text-base sm:text-[17px] font-semibold text-[#111C16] pt-1">
+                    Cần thêm {remainingLearningDays} ngày hóa đơn để bật biểu đồ dự báo xu hướng
+                  </h2>
+                  <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
+                    Hiện cửa hàng mới có {observedSalesDays} ngày lịch sử bán hàng nên hệ thống tạm ẩn
+                    biểu đồ so sánh doanh thu để tránh số liệu chưa ổn định. Trong lúc tích lũy đủ 14
+                    ngày (hoặc tải thêm hóa đơn 1–3 tháng trước), các tính năng sau đã hoạt động ngay:
+                  </p>
+                </div>
+                <Link
+                  to="/app/settings?section=kiotviet"
+                  className="min-h-[38px] px-4 rounded-[9px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-xs sm:text-[13px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <span>Tải thêm lịch sử bán hàng</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                </Link>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="h-2 w-full rounded-full bg-[#EEF2EF] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-[#0F7B4F] transition-all duration-300"
+                    style={{ width: `${learningProgressPct}%` }}
+                  />
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11.5px] text-[#6E7B73] tnum">
+                  <span>Đã ghi nhận {observedSalesDays} ngày có hóa đơn</span>
+                  <span>Mục tiêu tối thiểu: 14 ngày</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
+                {[
+                  "Tồn kho thực tế & cảnh báo hàng sắp hết ngay hôm nay",
+                  "Chia ngân sách nhập hàng vừa khít số vốn bạn có",
+                  "Xuất tệp Excel / PDF & sao chép đơn đặt hàng gửi Zalo",
+                ].map((readyItem) => (
+                  <div
+                    key={readyItem}
+                    className="rounded-[10px] bg-[#F7FAF8] border border-[#DCECE3] px-3 py-2.5 flex items-start gap-2 text-xs text-[#1F3A2C]"
+                  >
+                    <CheckCircle2
+                      className="w-3.5 h-3.5 text-[#0F7B4F] shrink-0 mt-0.5"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
+                    <span>{readyItem}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-[#EEF1EF] flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E7B73]">
+                <span>
+                  Ước tính nhanh hiện tại ({horizonDays} ngày):{" "}
+                  <strong className="font-semibold text-[#111C16] tnum">
+                    {formatVnd(projectedRevenueVnd)}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMethodModalOpen(true)}
+                  className="font-semibold text-[#0F7B4F] hover:underline cursor-pointer"
+                >
+                  Xem chi tiết phạm vi dữ liệu
+                </button>
+              </div>
+            </section>
+          )}
 
           {/* Row 5: Progressive Disclosure — 30-Day Usage Impact Details */}
           {impactQuery.data && (

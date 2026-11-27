@@ -68,10 +68,53 @@ export function NoDatasetCard({
         <p className="text-sm text-[#526058] leading-relaxed">{description}</p>
       </div>
 
+      {canTryDemo && (
+        <div className="rounded-[14px] border-2 border-[#0F7B4F]/35 bg-[#EBF4EF]/65 p-5 sm:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <span className="w-10 h-10 rounded-[10px] bg-[#0F7B4F] text-[#FFFFFF] inline-flex items-center justify-center shrink-0 mt-0.5">
+              {demoMutation.isPending ? (
+                <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
+              ) : (
+                <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
+              )}
+            </span>
+            <div className="space-y-1 min-w-0">
+              <span className="inline-block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#0F7B4F]">
+                Khuyên dùng cho lần đầu
+              </span>
+              <h3 className="text-base font-bold text-[#111C16] leading-snug">
+                Xem thử ngay trên cửa hàng tạp hóa mẫu (7,5 tháng)
+              </h3>
+              <p className="text-xs sm:text-[13px] text-[#3F4D45] leading-relaxed">
+                Chưa cần lấy mã KiotViet hay chuẩn bị tệp Excel ngay — vào xem thử dự báo, chia vốn
+                nhập hàng và Trợ lý AI trước. Kỳ dùng thử 14 ngày chưa bắt đầu tính.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={demoMutation.isPending}
+            aria-busy={demoMutation.isPending}
+            onClick={() => demoMutation.mutate()}
+            className="min-h-[44px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-60 text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer shrink-0"
+          >
+            <span>{demoMutation.isPending ? "Đang bật cửa hàng mẫu..." : "Xem thử dữ liệu mẫu →"}</span>
+          </button>
+        </div>
+      )}
+
       <div className="rounded-[14px] border border-[#E3E7E4] bg-[#F6F7F6]/50 p-4 sm:p-5 space-y-4">
-        <h3 className="text-sm sm:text-base font-semibold text-[#111C16]">
-          Bạn đang quản lý bán hàng bằng cách nào?
-        </h3>
+        <div className="space-y-0.5">
+          <h3 className="text-sm sm:text-base font-semibold text-[#111C16]">
+            {canTryDemo
+              ? "Hoặc đã sẵn sàng đưa dữ liệu cửa hàng của bạn vào?"
+              : "Bạn đang quản lý bán hàng bằng cách nào?"}
+          </h3>
+          <p className="text-xs text-[#526058]">
+            Chọn phần mềm bạn đang dùng để kết nối tự động hoặc tải tệp bán hàng lên.
+          </p>
+        </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="rounded-[12px] bg-[#FFFFFF] border border-[#E3E7E4] p-5 flex flex-col justify-between gap-4">
@@ -90,7 +133,7 @@ export function NoDatasetCard({
             {isOwner ? (
               <Link
                 to="/app/connect"
-                className="min-h-[42px] px-4 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center transition-colors"
+                className="min-h-[40px] px-4 rounded-[10px] border border-[#0F7B4F] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center transition-colors"
               >
                 Kết nối KiotViet
               </Link>
@@ -119,7 +162,7 @@ export function NoDatasetCard({
             {isOwner ? (
               <Link
                 to="/app/connect?tab=upload"
-                className="min-h-[42px] px-4 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center transition-colors"
+                className="min-h-[40px] px-4 rounded-[10px] border border-[#0F7B4F] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center transition-colors"
               >
                 Tải dữ liệu bán hàng
               </Link>
@@ -130,38 +173,6 @@ export function NoDatasetCard({
             )}
           </div>
         </div>
-
-        {canTryDemo && (
-          <div className="pt-3 border-t border-[#E3E7E4] flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-start sm:items-center gap-2.5 min-w-0">
-              <span className="w-6 h-6 rounded-full bg-[#0F7B4F] text-[#FFFFFF] inline-flex items-center justify-center shrink-0 mt-0.5 sm:mt-0">
-                {demoMutation.isPending ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Play className="w-3 h-3 fill-current ml-0.5" aria-hidden="true" />
-                )}
-              </span>
-              <div className="min-w-0">
-                <p className="text-xs sm:text-[13px] font-semibold text-[#111C16]">
-                  Chưa có dữ liệu sẵn?
-                </p>
-                <p className="text-xs text-[#526058]">
-                  Khám phá sản phẩm bằng một cửa hàng mẫu.
-                </p>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={demoMutation.isPending}
-              aria-busy={demoMutation.isPending}
-              onClick={() => demoMutation.mutate()}
-              className="min-h-[36px] px-3 rounded-[8px] hover:bg-[#EBF4EF] disabled:opacity-60 text-[#0F7B4F] text-sm font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer shrink-0"
-            >
-              <span>{demoMutation.isPending ? "Đang bật..." : "Dùng thử →"}</span>
-            </button>
-          </div>
-        )}
       </div>
     </section>
   );

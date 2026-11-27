@@ -33,8 +33,10 @@ export interface AuthContextValue {
   loading: boolean;
   isExpired: boolean;
   isPendingActivation: boolean;
+  isPublicSandbox: boolean;
   login: (payload: LoginRequest) => Promise<AuthResponse>;
   register: (payload: RegisterRequest) => Promise<AuthResponse>;
+  enterPublicDemo: () => Promise<AuthResponse>;
   logout: () => Promise<void>;
   refreshMe: () => Promise<AuthMeResponse | null>;
   updateUser: (nextUser: UserOut) => void;
@@ -187,6 +189,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [applySession, queryClient]
   );
 
+  const enterPublicDemo = useCallback(async (): Promise<AuthResponse> => {
+    mountAbortRef.current?.abort();
+    const gen = ++requestGenRef.current;
+    try {
+      const data = await apiRequest<AuthResponse>("/api/v1/auth/public-demo", {
+        method: "POST",
+      });
+      if (gen === requestGenRef.current) {
+        setAccessToken(data.access_token);
+        queryClient.clear();
+        applySession(data);
+        setLoading(false);
+      }
+      return data;
+    } catch (err) {
+      if (gen === requestGenRef.current) {
+        setLoading(false);
+      }
+      throw err;
+    }
+  }, [applySession, queryClient]);
+
   const logout = useCallback(async (): Promise<void> => {
     mountAbortRef.current?.abort();
     const gen = ++requestGenRef.current;
@@ -240,19 +264,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, [clearSessionState, queryClient]);
 
+  const isPublicSandbox = useMemo(
+    () => (user?.role || "").trim().toLowerCase() === "demo_guest",
+    [user?.role]
+  );
+
   const isPendingActivation = useMemo(
     () => Boolean(subscription && subscription.status === "pending_activation"),
     [subscription]
   );
 
   const isExpired = useMemo(() => {
+    if (isPublicSandbox) {
+      return false;
+    }
     return Boolean(
       subscription &&
         subscription.status !== "trialing" &&
         subscription.status !== "active" &&
         subscription.status !== "pending_activation"
     );
-  }, [subscription]);
+  }, [subscription, isPublicSandbox]);
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -262,8 +294,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       isExpired,
       isPendingActivation,
+      isPublicSandbox,
       login,
       register,
+      enterPublicDemo,
       logout,
       refreshMe,
       updateUser,
@@ -278,8 +312,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       isExpired,
       isPendingActivation,
+      isPublicSandbox,
       login,
       register,
+      enterPublicDemo,
       logout,
       refreshMe,
       updateUser,
