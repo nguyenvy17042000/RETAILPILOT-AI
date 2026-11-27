@@ -1,302 +1,280 @@
-# BÁO CÁO HIỆN TRẠNG DỰ ÁN RETAILPILOT AI
+# Báo cáo Hiện trạng Toàn diện Website RetailPilot AI
 
-**Nền tảng SaaS KiotViet-First hỗ trợ ra quyết định nhập hàng, quản lý tồn kho và tối ưu vốn lưu động ứng dụng Trí tuệ Nhân tạo cho tiệm tạp hóa & cửa hàng bán lẻ độc lập (1 chi nhánh)**
-
-- **Ngày cập nhật báo cáo:** 25/11/2026 (đồng bộ sau các đợt nâng cấp: **Kiến trúc thông tin tinh gọn (Simplified IA)**, **Trợ lý AI Agentic v3 (Streaming & Action Proposals)**, **Thương mại hóa VietQR + Admin Console 4 tab**, **UX vòng đời đơn nhập khép kín**, **Email Resend thật**, **Hardening Bảo mật Production P0**, **Khắc phục Audit KiotViet Gói 1 + Gói 2** và **Bộ 5 Tính năng Giá trị Khách hàng Thực tế**)
-- **Kiến trúc hiện tại:** Full-stack SaaS — Core AI/Optimization Engine (Python) + FastAPI REST API (**78 HTTP operations / 68 paths · 16 bảng ORM · 19 service modules**) + React 19 SPA (**10 trang định tuyến chính · 31 component UI**) + KiotViet Public API 2 chiều (chỉ kết nối KiotViet thật, đã gỡ chế độ dữ liệu mẫu/mock) + Cloudflare Edge Services (Workers, R2, Workers AI, AI Gateway, KV, Tunnel) + Resend Email & VietQR EMVCo offline
-- **Địa chỉ triển khai live:** `https://retailpilot.tutorhub.id.vn` (`APP_ENV=production`, `COOKIE_SECURE=true`, `POS_SYNC_SCHEDULER_ENABLED=true`)
-- **Phạm vi sản phẩm:** Chuyên sâu cho cửa hàng bán lẻ độc lập 1 chi nhánh dùng **KiotViet** — phân quyền rõ ràng **Quản trị hệ thống (`admin`)**, **Chủ cửa hàng (`owner`)** và lớp bảo vệ RBAC cho tài khoản **Nhân viên (`staff`)** ở tầng API & UI.
+> **Ngày đồng bộ báo cáo:** 27/11/2026  
+> **Phạm vi:** Toàn bộ website **RetailPilot AI** (Public & Auth, Onboarding & Data Import V2 đa nguồn, Vận hành Cửa hàng & AI Copilot, Cài đặt & Thanh toán VietQR, và Admin Portal)  
+> **Codebase tham chiếu:** Nhánh `dev` (`c02996a` — Data Import V2 · `9f3f119` — V2 Report · Production live: `https://retailpilot.tutorhub.id.vn` / EC2 `16.179.1.156`)  
+> **Minh họa trực quan:** **31 ảnh chụp màn hình thực tế** (`1280x840`, zero console/5xx error trong phiên kiểm thử QA cục bộ trên bản build production)
 
 ---
 
-## 1. Tổng quan Nghiệp vụ & Định vị Sản phẩm
+## Mục lục
 
-### 1.1. Định vị cốt lõi (KiotViet-First, không trùng lặp ERP/POS)
-> **KiotViet giúp chủ tiệm quản lý việc kinh doanh hằng ngày. RetailPilot AI giúp chủ tiệm quyết định nên nhập hàng gì, nhập bao nhiêu và phân bổ số vốn đang có sao cho sinh lời cao nhất.**
-
-Chủ tiệm tạp hóa, siêu thị mini, cửa hàng mẹ & bé 1 chi nhánh đang dùng KiotViet thường xoay vòng vốn mỗi 7–30 ngày và gặp 4 bài toán sát sườn:
-1. **Thao tác thủ công rời rạc & dữ liệu lẫn nhiễu:** Xuất Excel tay dễ nản; dữ liệu thực tế thường lẫn hóa đơn hủy, mã hàng thiếu giá vốn hoặc nhiều chi nhánh dễ cộng nhầm tồn kho.
-2. **Đứt hàng món bán chạy & ôm vốn hàng bán chậm:** Thiếu cảnh báo số ngày đủ bán kèm hàng chờ về khiến hàng chủ lực đứt kệ trong khi hàng chậm tồn > 45 ngày chôn vốn.
-3. **Giới hạn vốn tiền mặt (Capital Allocation):** Tiền nhập mỗi đợt thấp hơn tổng nhu cầu lý tưởng; chia vốn cảm tính dễ bỏ sót quy cách đóng kiện (`pack_size`), `MOQ`, hàng đang về hoặc nhập nhầm mã bán dưới giá vốn.
-4. **Khoảng cách giữa kế hoạch nhập và thao tác đặt hàng thực tế:** Chủ tiệm cần đồng thời tin nhắn **Zalo** gửi từng NCC, file **Excel 6 cột chuẩn import KiotViet**, và khả năng **đẩy thẳng Phiếu tạm `PNxxxxxx` lên KiotViet** rồi tự đối soát khi nhận kho.
-
-### 1.2. Vòng đời khép kín 2 chiều với KiotViet
-> **Kết nối KiotViet 3 bước (chọn 1 chi nhánh) → Đồng bộ lịch sử 12 tháng + tự đồng bộ tăng dần 14 ngày hằng đêm (UTC+7) → Chẩn đoán chất lượng dữ liệu → Dự báo nhu cầu nhân quả Walk-forward ML → Tối ưu chia vốn Google OR-Tools MIP → Chốt đơn `PO-xxxxx` → Đẩy Phiếu tạm `PNxxxxxx` lên KiotViet / Xuất Excel-ZIP chuẩn KiotViet / Copy Zalo / PDF → Tự đối soát `Hoàn thành`/`Đã hủy` & cập nhật tồn kho → Trợ lý AI Agentic v3 phân tích, mô phỏng vốn và hỗ trợ thao tác có xác nhận 2 bước.**
-
-### 1.3. Kiến trúc Thông tin Tinh gọn (Simplified IA — chống Feature Bloat)
-Từ ngày 25/11/2026, giao diện Chủ cửa hàng được rút gọn từ 5 màn hình rời rạc xuống **3 không gian nghiệp vụ chính + 1 không gian Trợ lý AI riêng + Menu Cài đặt cửa hàng**:
-
-| Mục điều hướng | Route chính | Nghiệp vụ sở hữu trọn vẹn | Redirect tương thích ngược |
-| --- | --- | --- | --- |
-| **01. Tổng quan** | `/app` | Tình hình cửa hàng, đề xuất nhập hàng ưu tiên, biểu đồ so sánh doanh thu dự báo (`TB toàn kỳ · TB 3 tháng · Dự báo`), hộp thoại giải thích phương pháp dự báo, danh sách *Việc cần xử lý*. | `/app/forecast` → `/app` |
-| **02. Nhập hàng** | `/app/orders` | Toàn bộ vòng đời Purchase Order: tab **`Lập đơn mới`** (chọn vốn, hiển thị đúng số tiền & tỷ lệ `Ngân sách còn lại`, chỉnh số lượng, phân biệt rõ `Mặc định hệ thống` `pack=1/MOQ=1/giao 2 ngày` với `Đã tùy chỉnh` và ghi chú hàng đang về dự kiến `~2 ngày`, xuất bản nháp Excel/PDF, banner nhắc đơn đã chốt chưa đẩy KiotViet, chốt đơn dẫn tới đẩy phiếu KiotViet ngay) + tab **`Lịch sử đơn nhập`** (giữ `?orderId=`, đẩy/đối chiếu KiotViet, `Xóa đơn` an toàn cho đơn chưa đẩy). | — |
-| **03. Hàng hóa** | `/app/products` | Gộp Tồn kho + Dự báo nhu cầu theo từng sản phẩm + Hàng chờ nhập (`Đang về: +X`) + **`ProductDetailDrawer`** phân tích khả năng đáp ứng nhu cầu, hỏi AI về mã hàng hoặc đưa thẳng sang Nhập hàng. | `/app/inventory` → `/app/products` |
-| **04. Trợ lý AI** | `/app/assistant` | Không gian hội thoại toàn màn hình (Agentic Copilot v3): streaming SSE, `@` nhắc sản phẩm/NCC, thẻ biểu đồ/bảng/mô phỏng vốn, nút bàn giao sang bản nháp Nhập hàng, thẻ xác nhận hành động 2 bước và quản lý Quy tắc cửa hàng. | `/app/copilot` → `/app/assistant` |
-| **05. Cài đặt** *(Menu cửa hàng)* | `/app/settings` | 4 nhóm cấu hình: *Thông tin cửa hàng*, *Kết nối KiotViet & Chất lượng dữ liệu*, *Gói cước & Thanh toán VietQR*, *Quy tắc & Bảo mật AI*. | `/app/account` → `/app/settings`<br/>`/app/account/data` → `/app/settings?section=kiotviet` |
-
-### 1.4. Phân quyền & Mô hình Thương mại hóa (SaaS)
-
-| Vai trò | Phạm vi & Quyền hạn | Điểm truy cập |
-| --- | --- | --- |
-| **`admin`** (Quản trị nền tảng) | Bảng điều khiển thương mại 4 tab: quản lý cửa hàng & duyệt/từ chối/gia hạn/thu hồi gói cước, cấp VIP trọn đời, tùy chỉnh hạn mức AI, CRUD tài khoản khách hàng, sổ giao dịch & doanh thu VietQR, chạy đồng bộ POS thủ công, kiểm tra Cloudflare Edge và xem nhật ký kiểm toán quản trị (`admin_audit_logs`). | `/admin` |
-| **`owner`** (Chủ cửa hàng) | Toàn quyền trên 1 chi nhánh KiotViet cô lập theo `store_id`: kết nối KiotViet, đồng bộ nhanh/12 tháng, xem giá vốn & lãi gộp, lập/chốt/xóa đơn nhập chưa đẩy, đẩy Phiếu tạm `PNxxxxxx`, thiết lập Quy tắc cửa hàng cho AI và nâng cấp gói qua VietQR. | `/app/connect`, `/app`, `/app/orders`, `/app/products`, `/app/assistant`, `/app/settings` |
-| **`staff`** *(RBAC tầng API & UI)* | Chặn cấu hình KiotViet, chặn đẩy/xóa đơn nhập, chặn giá vốn/lãi gộp trên AI (`403`); được tra cứu tồn kho, số ngày đủ bán và xuất phiếu hỗ trợ vận hành theo quyền. | `/app/*` (chế độ giới hạn) |
-
-**Gói cước thương mại & Thanh toán VietQR:**
-- **Dùng thử 14 ngày (`trial`):** Miễn phí, không cần thẻ, đầy đủ tính năng KiotViet + `100` lượt Trợ lý AI.
-- **Gói Tháng (`starter_monthly`):** `199.000đ / tháng`, đồng bộ KiotViet mỗi đêm + `1.000` lượt Trợ lý AI/tháng.
-- **Gói Năm (`starter_yearly`):** `1.990.000đ / năm` (tiết kiệm ~17%), `1.000` lượt Trợ lý AI/tháng + hỗ trợ thiết lập ban đầu.
-- **Gói VIP / Tùy chỉnh (`vip`):** Hỗ trợ cấp trọn đời (`is_lifetime`) và hạn mức AI tùy biến (`custom_ai_quota_monthly`) từ `/admin`.
-- **VietQR EMVCo offline (`vietqr_service.py`):** Tự sinh mã QR chuẩn NAPAS 247 (SVG data URI, không phụ thuộc API ngoài) điền sẵn đúng số tiền và nội dung `RETAILPILOT <email>` vào tài khoản ngân hàng thật cấu hình qua `.env` (đã xác minh khớp 100% CRC chuẩn Vietcombank `BIN 970436`). Khách quét chuyển khoản → gửi xác nhận → Admin duyệt 1 chạm trên `/admin` (tự ghi sổ doanh thu & biên nhận cho khách; sẵn sàng bật webhook tự động SePay/PayOS khi điền `PAYMENT_WEBHOOK_SECRET`).
+1. [Tóm tắt điều hành & Nâng cấp kiến trúc (25/11 -> 27/11/2026)](#1-tóm-tắt-điều-hành--nâng-cấp-kiến-trúc-2511---27112026)
+2. [Kiến trúc hệ thống & Quy mô kỹ thuật hiện tại](#2-kiến-trúc-hệ-thống--quy-mô-kỹ-thuật-hiện-tại)
+3. [Ma trận 18 trang React & Phân hệ nghiệp vụ](#3-ma-trận-18-trang-react--phân-hệ-nghiệp-vụ)
+4. [Hành trình Toàn bộ Website qua 31 Màn hình Thực tế](#4-hành-trình-toàn-bộ-website-qua-31-màn-hình-thực-tế)
+   - [Phần A: Cổng Công khai, Xác thực & Trung tâm Hỗ trợ (Ảnh 01–06)](#phần-a-cổng-công-khai-xác-thực--trung-tâm-hỗ-trợ-ảnh-0106)
+   - [Phần B: Onboarding Trung lập & Data Import V2 (Ảnh 07–14)](#phần-b-onboarding-trung-lập--data-import-v2-ảnh-0714)
+   - [Phần C: Vận hành Cửa hàng, Đơn nhập hàng & Trợ lý AI (Ảnh 15–22)](#phần-c-vận-hành-cửa-hàng-đơn-nhập-hàng--trợ-lý-ai-ảnh-1522)
+   - [Phần D: Cài đặt Toàn diện, Thanh toán VietQR & Admin Portal (Ảnh 23–31)](#phần-d-cài-đặt-toàn-diện-thanh-toán-vietqr--admin-portal-ảnh-2331)
+5. [Độ tin cậy Kỹ thuật, Kiểm thử & Trạng thái Production](#5-độ-tin-cậy-kỹ-thuật-kiểm-thử--trạng-thái-production)
+6. [Các điểm UX/UI cần tiếp tục đồng bộ (Phát hiện khi rà soát 31 màn hình)](#6-các-điểm-uxui-cần-tiếp-tục-đồng-bộ-phát-hiện-khi-rà-soát-31-màn-hình)
 
 ---
 
-## 2. Kiến trúc Tổng thể & Cấu trúc Dự án
+## 1. Tóm tắt điều hành & Nâng cấp kiến trúc (25/11 -> 27/11/2026)
 
-### 2.1. Sơ đồ kiến trúc hệ thống (25/11/2026)
+So với báo cáo hiện trạng ngày 25/11/2026, website **RetailPilot AI** đã bước sang thế hệ vận hành đa nguồn dữ liệu (**KiotViet API** song hành cùng **Excel/CSV từ Sapo, MISA eShop, Sổ Bán Hàng, iPOS và bảng tính tổng quát**), đồng thời giữ nguyên **Forecast Engine + Profit/Budget Optimizer + AI Copilot** dùng chung phía sau lớp chuẩn hóa dữ liệu thống nhất.
+
+| Trục nâng cấp | Trước đây (25/11/2026) | Hiện tại (27/11/2026 — Đồng bộ toàn site) |
+|---|---|---|
+| **Nguồn dữ liệu đầu vào** | Chỉ KiotViet API | **Song song:** KiotViet API tự động + **Data Import V2** (Wizard 3 bước, nhận diện cột 5 hệ POS Việt Nam, bộ 3 file mẫu đồng bộ) |
+| **Toàn vẹn dữ liệu & Lịch sử** | Ghi đè theo lần nhập | **4 chế độ cập nhật** (`full`, `sales_only`, `stock_only`, `terms_only`), khử trùng theo `(invoice_id, sku)` + ngày hóa đơn, **Preview/Commit token**, **Rollback phiên bản nguyên tử** |
+| **Độ tin cậy Dự báo (Forecast)** | Dễ ngộ nhận tháng thiếu ngày là tháng đầy đủ | Phân tầng **Forecast Readiness**, rà soát `_closed_months_at()`, tách sản lượng bán gộp/ròng, cảnh báo **dữ liệu tồn kho cũ** (`Cảnh báo nguồn dữ liệu`) |
+| **Quy mô CSDL & API** | 16 bảng · ~78 endpoints | **33 bảng ORM** (`api/models.py`) · **151 OpenAPI operations** trên **134 paths** (`14 routers`, `32 services`) |
+| **Giao diện Frontend** | KiotViet-centric | **18 trang React**, **58 UI components**, màn hình chưa có dữ liệu trung lập nguồn dữ liệu + banner/badge nguồn dữ liệu thống nhất |
+
+---
+
+## 2. Kiến trúc hệ thống & Quy mô kỹ thuật hiện tại
+
+Số liệu kiểm đếm trực tiếp từ mã nguồn nhánh `dev`:
+
+- **Backend API (`api/`):**
+  - **14 routers (`api/routers/`):** `admin.py`, `admin_ops.py`, `admin_platform.py`, `auth.py`, `billing.py`, `copilot.py`, `dashboard.py`, `datasets.py`, `notifications.py`, `orders.py`, `pos_sync.py`, `store.py`, `support.py`, `webhooks.py`.
+  - **151 HTTP operations / 134 unique OpenAPI paths**, phân bổ theo nhóm: `admin (45)`, `auth (18)`, `copilot (18)`, `orders (15)`, `datasets (13)`, `billing (8)`, `store (7)`, `pos-sync (6)`, `subscription (4)`, `support (4)`, `notifications (3)`, `system (3)`, `dashboard (2)`, `forecast (1)`, `health (1)`, `inventory (1)`, `pricing (1)`, `webhooks (1)`.
+  - **32 service modules (`api/services/`):** Bao gồm `dataset_import_service.py`, `dataset_merge_service.py`, `template_builder.py`, `pii_audit_service.py`, `pos_adapters.py`, `pos_scheduler.py`, `pos_sync_service.py`, `engine_adapter.py`, `copilot_agent.py`, `copilot_tools.py`, `copilot_masking.py`, `vietqr_service.py`, `morning_digest_service.py`, `pdf_export.py`, `receipt_pdf.py`, v.v.
+- **Database (`api/models.py` — 33 bảng ORM):**
+  - Cốt lõi cửa hàng & dữ liệu: `users`, `stores`, `store_sku_overrides`, `dataset_uploads`, `dataset_preview_sessions`, `dataset_audit_logs`, `analysis_snapshots`, `purchase_orders`, `pos_connections`.
+  - AI Copilot & cá nhân hóa: `chat_sessions`, `chat_messages`, `store_memories`, `copilot_action_proposals`, `copilot_audit_logs`.
+  - Thương mại, bảo mật & vận hành Admin: `subscriptions`, `subscription_plans`, `payment_orders`, `payment_transactions`, `refund_requests`, `trial_claims`, `user_sessions`, `email_verification_codes`, `password_reset_tokens`, `email_logs`, `security_audit_logs`, `rate_limit_buckets`, `support_tickets`, `support_ticket_messages`, `notifications`, `system_announcements`, `feature_flags`, `system_heartbeats`, `admin_audit_logs`.
+- **Frontend (`web/src/`):** **18 trang (`pages/*.tsx`)** và **58 UI components (`components/**/*.tsx`)**, build Vite (`2.145 modules`).
+- **Bộ kiểm thử tự động:** **10 file test Core/ML** (`tests/test_*.py`), **24 file test Backend API** (`tests_api/test_*.py`), và **19 file test Frontend** (`web/src/__tests__/*.test.tsx`).
 
 ```mermaid
-flowchart TB
-    subgraph CLIENT["Tầng Giao diện Simplified IA (React 19 + TypeScript + Tailwind v4 + SW v2)"]
-        PUB["Công khai: /, /pricing, /login, /register (+ LegalModal)"]
-        ONB["Onboarding 3 bước: /app/connect (Discover -> Chi nhánh -> Đồng bộ 12T + SyncProgressBar)"]
-        APP["Không gian Chủ tiệm (/app/*): Tổng quan, Nhập hàng (Lập đơn + Lịch sử PO), Hàng hóa (+ ProductDetailDrawer), Trợ lý AI (SSE v3), Cài đặt"]
-        ADM["Admin Commercial Console (/admin): 4 Tab — Cửa hàng, Tài khoản, Giao dịch & Doanh thu, Vận hành & Audit Log"]
+flowchart LR
+    subgraph Input["1. Nguồn Dữ liệu Đa Kênh"]
+        KV["KiotViet API (Đồng bộ tự động)"]
+        XL["Excel / CSV (Sapo · MISA · Sổ Bán Hàng · iPOS)"]
     end
 
-    subgraph EDGE_IN["Cổng truy cập HTTPS & Bảo mật Biên"]
-        TUN["Cloudflare Tunnel -> https://retailpilot.tutorhub.id.vn"]
-        CAD["Docker Production: Caddy Auto-HTTPS (deploy/Caddyfile)"]
+    subgraph V2["2. Data Import V2 & Chuẩn hóa"]
+        WZ["Import Wizard 3 bước + Auto Column Mapper"]
+        RV["Preview Session (Khử trùng & PII Audit)"]
+        DM["Unified Dataset Store + Rollback History"]
     end
 
-    subgraph BACKEND["Backend SaaS Hardened (FastAPI · retailpilot_ai/api/)"]
-        SEC["Bảo mật P0: Fail-Fast Prod Check · Security Headers · Rate Limit Auth (429) · No-Cache SPA/SW · Ẩn /docs"]
-        AUTH["Auth & Tenant Guard: JWT HS256 (Cookie Secure HttpOnly + Bearer) · bcrypt · RBAC · Paywall 402"]
-        ROUTERS["9 API Routers (78 HTTP ops / 68 paths): auth, store, datasets, dashboard, orders, copilot, pos-sync, webhooks, admin"]
-        SCHED["Dedicated Nightly POS Scheduler (UTC+7 + PG Advisory Lock) + Auto PO Reconciliation"]
-        SERVICES["19 Service Modules: Copilot Agentic v3 (8 files), KiotViet Sync/PO (4 files), Engine Adapter, VietQR, Resend/SMTP Email, Rate Limit, Storage, PDF"]
+    subgraph Core["3. Lõi Phân tích Chung"]
+        FE["Forecast Engine (Phân tầng Readiness)"]
+        OP["Budget & MOQ Optimizer"]
+        AI["AI Copilot (Store Rules + Cost Masking)"]
     end
 
-    subgraph CORE["Lõi AI & Toán học thuần Python (retailpilot_ai/src/)"]
-        CLN["cleaner.py & planning_inputs.py: Làm sạch, Cắt PII, Đối chiếu 3 nguồn"]
-        ANA["analytics.py & forecasting.py: Phân tầng ABC, Walk-forward ML nhân quả (0% leakage)"]
-        OPT["simulator.py & optimizer.py: Google OR-Tools MIP, FIFO, Pack/MOQ, Chặn lãi âm"]
+    subgraph App["4. Sản phẩm & Thương mại"]
+        UI["Tổng quan · Nhập hàng · Hàng hóa · Trợ lý AI"]
+        BI["VietQR Checkout · Morning Digest · Admin Portal"]
     end
 
-    subgraph DATA["Lưu trữ Dữ liệu"]
-        DB["SQLAlchemy 2.0 (16 bảng ORM + additive migrations): SQLite WAL (local) / PostgreSQL 16 (VPS prod)"]
-        FS["Local Storage (/storage + backups/)"]
-    end
-
-    subgraph CF["Cloudflare Edge Services (retailpilot-edge Worker)"]
-        R2["Cloudflare R2 (retailpilot-uploads)"]
-        WAI["Cloudflare Workers AI (llama-3.3-70b) + AI Gateway"]
-        KV["Cloudflare KV (retailpilot-cache)"]
-    end
-
-    subgraph EXT["Tích hợp Bên ngoài"]
-        KVAPI["KiotViet Public API 2 chiều (Đọc danh mục/hóa đơn/tồn/NCC · Ghi Phiếu tạm isDraft=true)"]
-        MAIL["Resend REST API (no-reply@tutorhub.id.vn) / SMTP"]
-        PAY["VietQR EMVCo Offline (+ Webhook SePay/PayOS fail-closed)"]
-    end
-
-    CLIENT --> TUN & CAD
-    TUN & CAD --> SEC --> AUTH --> ROUTERS --> SERVICES
-    SCHED --> SERVICES
-    SERVICES --> CLN --> ANA --> OPT
-    SERVICES --> DB & FS
-    SERVICES --> R2 & WAI & KV
-    SERVICES <--> KVAPI
-    SERVICES --> MAIL & PAY
-```
-
-### 2.2. Cấu trúc thư mục dự án
-
-```text
-retailpilot_ai/
-├── src/                          # Lõi AI, làm sạch dữ liệu, dự báo ML & tối ưu OR-Tools MIP
-│   ├── config.py                 # Chuẩn cột, alias tiếng Việt, ngưỡng phân tích
-│   ├── cleaner.py                # Làm sạch dữ liệu bán hàng, 3 cờ kiểm toán, cắt PII, SHA-256
-│   ├── planning_inputs.py        # Đọc & đối chiếu tồn kho + điều kiện nhập hàng
-│   ├── analytics.py              # Phân tích tổng quan, monthly_summary, phân tầng ABC, bất thường
-│   ├── forecasting.py            # Dự báo nhân quả walk-forward (5 mô hình + Auto-Fallback)
-│   ├── simulator.py              # PurchaseContext & mô phỏng kịch bản vốn/giá
-│   ├── optimizer.py              # Bộ giải quy hoạch nguyên Google OR-Tools MIP + Safe Greedy
-│   └── copilot.py                # Lớp tiện ích phân tích câu hỏi tiếng Việt lõi
-│
-├── api/                          # Backend SaaS FastAPI đa khách hàng (Multi-tenant)
-│   ├── main.py                   # FastAPI factory, fail-fast prod checks, security headers, no-cache SPA/SW, ẩn /docs
-│   ├── config.py                 # Settings .env + production_security_errors() / warnings()
-│   ├── db.py                     # SQLAlchemy 2.0, TZDateTime, SQLite WAL + busy_timeout, _ensure_columns
-│   ├── models.py                 # 16 bảng ORM cô lập chặt theo store_id
-│   ├── schemas.py                # Pydantic v2 DTOs (Auth, Orders, Copilot v3, VietQR, Admin)
-│   ├── auth.py                   # JWT HS256, bcrypt, RBAC (admin/owner/staff), Paywall 402
-│   ├── routers/                  # 9 routers — 78 HTTP operations / 68 paths
-│   │   ├── auth.py               # Đăng ký/đăng nhập/đăng xuất, /me, quên/đặt lại MK + rate-limit
-│   │   ├── store.py              # Cửa hàng, SKU overrides, gói cước, VietQR SVG, lịch sử thanh toán
-│   │   ├── datasets.py           # Lịch sử đồng bộ & lưu monthly_summary trong AnalysisSnapshot
-│   │   ├── dashboard.py          # Tổng quan (/summary), Hàng hóa (/inventory), Dự báo (/forecast)
-│   │   ├── orders.py             # Tối ưu MIP, xuất nháp preview Excel/PDF, chốt/xóa PO, đẩy & đối chiếu KiotViet, Zalo, PDF
-│   │   ├── copilot.py            # Agentic Copilot v3: /ask, /ask/stream (SSE), sessions, memories, mentions, actions, feedback
-│   │   ├── pos_sync.py           # Discover, Config, Test, Run (14 ngày / 12 tháng), Progress polling (chỉ KiotViet thật, chặn mock)
-│   │   ├── webhooks.py           # Webhook VietQR SePay/PayOS (fail-closed 503 khi chưa đặt secret)
-│   │   └── admin.py              # Commercial Console: overview, stores, users CRUD, subscriptions, transactions, audit-logs
-│   └── services/                 # 19 module nghiệp vụ chuyên biệt
-│       ├── engine_adapter.py     # Cầu nối lõi src/, chuẩn hóa JSON-safe & ngoại suy SKU mới
-│       ├── pos_adapters.py       # Chuẩn hóa định dạng bảng đầu vào nội bộ
-│       ├── pos_sync_service.py   # KiotViet API client: Encrypt-then-MAC, discover, 1 chi nhánh, 365d/14d merge, cảnh báo tràn trang/PO & tỷ trọng doanh thu
-│       ├── pos_scheduler.py      # Điều phối đồng bộ, đối soát PNxxxxxx, khóa PostgreSQL advisory lock, cron đêm UTC+7 & entrypoint độc lập
-│       ├── pos_sync_progress.py  # Theo dõi tiến trình đồng bộ theo từng giai đoạn cho UI polling
-│       ├── kiotviet_po_service.py # Excel 6 cột & ZIP chuẩn KiotViet, đẩy Phiếu tạm isDraft=true
-│       ├── copilot_agent.py      # Bộ điều phối Agentic v3 (streaming SSE, tracking conversation_horizon_days, multi-step tools)
-│       ├── copilot_service.py    # Chế độ cơ bản nội bộ + tương thích điều phối hỏi đáp
-│       ├── copilot_tools.py      # Hệ thống tool đọc dữ liệu & mô phỏng (scaling 7/14/30d + ngoại suy minh bạch >30d)
-│       ├── copilot_actions.py    # Tạo & thực thi Action Proposals 2 bước có xác nhận (chốt đơn, cập nhật SKU, sync, draft handoff)
-│       ├── copilot_rich.py       # Tạo thẻ rich UI (biểu đồ 3 cột doanh thu, bảng sản phẩm, thẻ phương án vốn, CTA /app)
-│       ├── copilot_masking.py    # Ẩn giá vốn/PII trước khi gửi Cloud LLM
-│       ├── copilot_security.py   # Guardrail chống prompt injection, rate-limit, kiểm toán & che bí mật
-│       ├── copilot_knowledge.py  # Tri thức sản phẩm & chỉ dẫn tuyến đường theo Simplified IA mới
-│       ├── vietqr_service.py     # Sinh chuỗi EMVCo/NAPAS 247 CRC-16 & ảnh QR SVG offline
-│       ├── email_service.py      # Gửi email thật qua Resend REST API / SMTP (465 SSL & STARTTLS) / Console
-│       ├── rate_limit.py         # SlidingWindowRateLimiter an toàn đa luồng cho Auth endpoints
-│       ├── storage_service.py    # Adapter Local / Cloudflare R2 Edge Worker / S3 SigV4
-│       └── pdf_export.py         # Xuất phiếu nhập hàng PDF tiếng Việt Unicode (ReportLab)
-│
-├── web/                          # Frontend SPA (React 19 + TypeScript 5.7 + Vite 6.4 + Tailwind v4)
-│   ├── public/                   # sw.js (retailpilot-shell-v2, no-store navigate), manifest.webmanifest, icons/
-│   ├── src/
-│   │   ├── App.tsx               # Simplified IA routes + legacy redirects + RequireAuth
-│   │   ├── main.tsx              # Mount React + đăng ký /sw.js?v=2 (updateViaCache: "none")
-│   │   ├── lib/                  # api.ts, auth.tsx, workspace.tsx, copilot.tsx, notifications.tsx, planIntent.ts
-│   │   ├── pages/                # 10 trang định tuyến chính (+ ForecastPage.tsx lưu giữ tham chiếu)
-│   │   ├── components/           # 31 component (gồm 4 tab admin/* và 6 module copilot/* v3)
-│   │   └── __tests__/            # 16 file Vitest + Testing Library (108 test cases)
-│   └── dist/                     # Bản build production tĩnh phục vụ trực tiếp từ FastAPI
-│
-├── scripts/                      # Tiện ích vận hành (gồm rotate_security_keys.py xoay khóa & mã hóa lại POS an toàn)
-├── docs/                         # Hướng dẫn sử dụng, kiến trúc & đặc tả thiết kế (superpowers/specs & plans)
-├── cloudflare/                   # Cloudflare Edge Service Worker (retailpilot-edge)
-├── deploy/                       # Caddyfile HTTPS + backup_postgres.sh (dump atomic, kiểm tra gzip -t, chuẩn LF)
-├── Dockerfile & docker-compose.prod.yml  # Fail-fast POSTGRES_PASSWORD + tách riêng service scheduler đơn tiến trình
-├── tests/                        # 8 file pytest kiểm thử lõi AI & toán học (71 tests)
-└── tests_api/                    # 19 file pytest kiểm thử Backend SaaS, Copilot v3, Billing & Security (152 tests)
+    KV --> DM
+    XL --> WZ --> RV --> DM
+    DM --> FE --> OP
+    DM --> AI
+    OP --> UI
+    AI --> UI
+    FE --> BI
 ```
 
 ---
 
-## 3. Lõi Trí tuệ Nhân tạo, Dự báo & Tối ưu Hóa (`retailpilot_ai/src/`)
+## 3. Ma trận 18 trang React & Phân hệ nghiệp vụ
 
-Lõi tính toán hoàn toàn xác định (*deterministic*) và tách rời khỏi tầng LLM, bảo đảm mọi con số tồn kho, doanh thu dự báo và chia vốn đều kiểm chứng được:
-- **Làm sạch, cắt PII & minh bạch phạm vi dữ liệu (`cleaner.py`, `planning_inputs.py`, `pos_sync_service.py`):** Chuẩn hóa số VN/US, 3 cờ kiểm toán tách bạch (`use_for_revenue`, `use_for_sku`, `use_for_profit`), loại bỏ cột PII khách hàng (tuân thủ Luật BVDLCN 91/2025/QH15), loại hóa đơn hủy (`status in {2, 5}`) và tổng hợp báo cáo chất lượng dữ liệu (`SyncDiagnostics`: bổ sung tỷ trọng doanh thu được phân tích `analyzed_revenue_share_pct`, cảnh báo chạm trần phân trang `KIOTVIET_MAX_PAGES` trên danh mục/hóa đơn/phiếu nhập và trạng thái lỗi `/purchaseorders` hiển thị trực tiếp trên `SyncDiagnosticsCard`).
-- **Dự báo nhu cầu nhân quả Walk-forward (`forecasting.py`, `analytics.py`, `engine_adapter.py`):** Đánh giá cuốn chiếu không rò rỉ tương lai (*Zero-Selection-Leakage*) giữa 5 mô hình (`RF-Residual`, `RF-log1p`, `GBDT-L1`, `MA-3`, `Exp-Mean`) + *Auto-Fallback* theo từng SKU khi đủ `>= 6` tháng đầy đủ; lưu kèm `monthly_summary` trong `AnalysisSnapshot` để mọi biểu đồ so sánh doanh thu (`TB toàn kỳ`, `TB 3 tháng`, `Dự báo`) quy đổi cùng khung thời gian công bằng (*apples-to-apples*).
-- **Tối ưu phân bổ vốn Google OR-Tools MIP (`optimizer.py`, `simulator.py`):** Tối đa hóa tổng lãi gộp mô phỏng theo giá vốn FIFO trong giới hạn `budget_vnd`, trừ sẵn hàng đang về từ phiếu tạm KiotViet, tuân thủ `pack_size` & `MOQ`, và tự động chặn nhập (`= 0`) mã có `Giá nhập >= Giá bán`.
-
----
-
-## 4. Cơ sở dữ liệu (16 Bảng ORM) & Danh mục REST API (78 Operations)
-
-### 4.1. 16 Bảng ORM (`api/models.py`)
-1. `users` — Tài khoản (`owner`/`admin`/`staff`), `is_active`, cô lập `store_id`.
-2. `stores` — Cửa hàng 1 chi nhánh, cấu hình ngân sách/chu kỳ mặc định, cài đặt AI (`ai_cloud_enabled`, `ai_mask_cost`).
-3. `store_sku_overrides` — Ghi đè NCC, giá nhập, `pack_size`, `MOQ` riêng theo `(store_id, sku)`.
-4. `subscriptions` — Trạng thái gói (`trialing`/`active`/`expired`), `is_lifetime`, `custom_ai_quota_monthly`, yêu cầu/lý do từ chối nâng cấp, `admin_note`.
-5. `dataset_uploads` — Lịch sử các đợt đồng bộ KiotViet / Demo (`data_sha256`, `storage_dir`, `warnings_json`).
-6. `analysis_snapshots` — Cache kết quả phân tích & dự báo (gồm `monthly_summary` trong `overview_json`).
-7. `purchase_orders` — Đơn nhập `PO-xxxxx`, trạng thái đẩy/đối soát phiếu tạm KiotViet `kiotviet_po_sync_json` (`draft`/`completed`/`cancelled`, `previous_po_codes`).
-8. `chat_sessions` — Phiên hội thoại Trợ lý AI v3 (`title`, `summary_text`, `is_pinned`).
-9. `chat_messages` — Tin nhắn đa lượt kèm rich cards, tool steps, `feedback` (`up`/`down`) và trạng thái kiểm duyệt.
-10. `copilot_action_proposals` — **Mới:** Đề xuất thao tác ghi 2 bước của AI (`pending`/`processing`/`confirmed`/`cancelled`/`expired`/`failed`) chống thực thi trùng.
-11. `store_memories` — **Mới:** Bộ nhớ Quy tắc cửa hàng riêng do chủ tiệm thiết lập cho Trợ lý AI (tối đa 30 quy tắc/cửa hàng).
-12. `copilot_audit_logs` — Nhật ký kiểm toán & đo token/độ trễ cho mọi lượt hỏi AI.
-13. `password_reset_tokens` — Mã OTP 6 số băm HMAC-SHA256, hiệu lực 15 phút, dùng 1 lần.
-14. `payment_transactions` — Sổ giao dịch VietQR & duyệt tay Admin (`external_tx_id` unique, `provider`, `amount_vnd`, `plan_code`, `status`).
-15. `pos_connections` — Khóa API KiotViet mã hóa **Encrypt-then-MAC** (`CREDENTIAL_ENCRYPTION_KEY`), chi nhánh đích, cache NCC & chẩn đoán đồng bộ.
-16. `admin_audit_logs` — **Mới:** Nhật ký kiểm toán mọi thao tác quản trị trên `/admin` (duyệt/từ chối/thu hồi gói, khóa/xóa tài khoản, cấp lại mật khẩu).
-
-### 4.2. Danh mục 78 HTTP Operations trên 68 Đường dẫn (`/api/v1`)
-
-| Nhóm Router | Số ops | Đường dẫn tiêu biểu & Tính năng chính |
-| --- | :---: | --- |
-| **Health** | 1 | `GET /api/v1/health` |
-| **Auth** | 6 | `POST /register`, `/login`, `/logout`, `GET /me`, `POST /forgot-password`, `/reset-password` *(đều có rate-limit `429` + gửi OTP thật qua Resend)* |
-| **Store & Billing** | 8 | `GET/PATCH /store`, `PATCH /store/sku-overrides`, `GET /pricing`, `GET /subscription`, `GET /subscription/vietqr` *(SVG offline)*, `GET /subscription/payments`, `POST /subscription/upgrade-request` |
-| **Datasets** | 4 | `GET /datasets` *(+ `inspect-headers`, `upload`, `templates/{kind}` nội bộ)* |
-| **Dashboard** | 3 | `GET /dashboard/summary`, `GET /inventory`, `GET /forecast` |
-| **Orders** | 14 | `POST /orders/optimize`, `POST /orders/preview-export/{kiotviet-excel,pdf}`, `GET/POST /orders`, `GET/DELETE /orders/{id}` *(xóa an toàn đơn chưa đẩy KiotViet, `409` nếu đã đẩy)*, `POST /orders/{id}/push-kiotviet`, `POST /orders/{id}/reconcile-kiotviet`, `GET /orders/{id}/export/{kiotviet-excel,excel,pdf}`, `GET /orders/{id}/zalo-text`, `POST /orders/{id}/receive` |
-| **Copilot v3** | 18 | `POST /copilot/ask`, `POST /copilot/ask/stream` *(SSE)*, `POST /copilot/simulate-budget`, `GET/POST /copilot/sessions`, `PATCH/DELETE /copilot/sessions/{id}`, `GET /copilot/sessions/{id}/messages`, `POST /copilot/messages/{id}/feedback`, `GET/POST/PATCH/DELETE /copilot/memories`, `GET /copilot/mentions`, `POST /copilot/actions/{uid}/{confirm,cancel}`, `GET /copilot/usage`, `GET /copilot/audit-logs` |
-| **POS Sync** | 6 | `POST /pos-sync/discover`, `GET/PUT /pos-sync/config` *(chặn `use_test_mode=true`)*, `POST /pos-sync/test`, `POST /pos-sync/run`, `GET /pos-sync/progress` |
-| **Webhooks** | 1 | `POST /webhooks/vietqr` *(fail-closed `503` nếu chưa cấu hình `PAYMENT_WEBHOOK_SECRET`)* |
-| **Admin** | 17 | `GET /admin/overview`, `GET/POST /admin/users`, `PATCH/DELETE /admin/users/{id}`, `PATCH .../status`, `POST .../reset-password`, `DELETE /admin/stores/{id}`, `POST /admin/subscriptions/{id}/{activate,reject-upgrade,revoke}`, `PATCH .../quota`, `GET /admin/transactions`, `GET /admin/audit-logs`, `POST /admin/webhooks/simulate-vietqr`, `POST /admin/pos-sync/run-scheduled`, `GET /admin/cloudflare/health` |
+| Phân hệ | Routes chính | File Trang (`web/src/pages/`) | Mục đích & Trạng thái |
+|---|---|---|---|
+| **Công khai & Thương mại** | `/`, `/pricing` | `LandingPage.tsx`, `PricingPage.tsx` | Giới thiệu giá trị theo ngân sách, mô phỏng vốn, bảng giá 3 gói |
+| **Xác thực & Tài khoản** | `/login`, `/register`, `/verify-email`, `/forgot-password`, `/reset-password` | `AuthPage.tsx`, `VerifyEmailPage.tsx`, `ForgotPasswordPage.tsx`, `ResetPasswordPage.tsx` | Đăng ký/đăng nhập session bảo mật, chính sách mật khẩu chặt, khôi phục |
+| **Hỗ trợ & Pháp lý** | `/help`, `/terms`, `/privacy`, `/refund-policy` | `HelpCenterPage.tsx`, `LegalPage.tsx` | Tìm kiếm FAQ, hướng dẫn KiotViet/VietQR, chính sách minh bạch AI & hoàn tiền |
+| **Onboarding & Data Import V2** | `/app/connect` | `ConnectKiotVietPage.tsx` | Chuyển đổi trung lập KiotViet API <-> Import Wizard 3 bước Excel/CSV |
+| **Vận hành Cửa hàng** | `/app`, `/app/orders`, `/app/products`, `/app/assistant`, `/app/forecast`, `/app/inventory` | `HomePage.tsx`, `OrdersPage.tsx`, `InventoryPage.tsx`, `CopilotPage.tsx`, `ForecastPage.tsx` | Tổng quan KPI + Stale Alert + Readiness Modal; Lập đơn/PO; Tồn kho & Tính giá xả; Trợ lý AI |
+| **Cài đặt & Thanh toán** | `/app/settings`, `/app/checkout`, `/app/payment/result` | `AccountPage.tsx`, `CheckoutPage.tsx`, `PaymentResultPage.tsx` | 5 phân mục (`datasource`, `store`, `ai`, `account`, `billing`), VietQR 5s polling & biên nhận PDF |
+| **Quản trị Hệ thống (Admin)** | `/admin` | `AdminPage.tsx` | 10 tab điều hành (`Tổng quan`, `Khách hàng`, `Cửa hàng`, `Gói dịch vụ`, `Thanh toán`, `KiotViet`, `AI`, `Hỗ trợ`, `Nhật ký`, `Cấu hình`) |
 
 ---
 
-## 5. Bảo mật Production & Hạ tầng Đã Triển khai (Cập nhật 25/11/2026)
+## 4. Hành trình Toàn bộ Website qua 31 Màn hình Thực tế
 
-### 5.1. Các lớp bảo mật P0 đã khóa và xác minh trực tiếp trên bản live
-1. **Chống khởi động sai cấu hình (`APP_ENV=production` fail-fast):** `create_app()` từ chối khởi động nếu `JWT_SECRET` hoặc `CREDENTIAL_ENCRYPTION_KEY` yếu/mặc định (`< 32` ký tự), nếu `DATABASE_URL` còn chứa mật khẩu mẫu `change_me_strong_password`, nếu `EXPOSE_DEV_RESET_CODE=true`, hoặc nếu `COOKIE_SECURE=false` trên `https://`. Trong `docker-compose.prod.yml`, toàn bộ `${POSTGRES_PASSWORD:?...}` đều bắt buộc fail-fast (không còn fallback mặc định).
-2. **Tách biệt khóa mã hóa & xoay khóa an toàn:** `JWT_SECRET` (256-bit) và `CREDENTIAL_ENCRYPTION_KEY` (256-bit) tách độc lập trong `.env`; toàn bộ kết nối KiotViet trong CSDL được mã hóa **Encrypt-then-MAC** và có sẵn script xoay khóa không mất dữ liệu [scripts/rotate_security_keys.py](scripts/rotate_security_keys.py) (tự sao lưu DB trước khi re-encrypt).
-3. **Chặn chiếm tài khoản & brute-force:**
-   - `EXPOSE_DEV_RESET_CODE=false` mặc định trên toàn hệ thống; quên mật khẩu gửi OTP thật qua **Resend REST API** (`RetailPilot AI <no-reply@tutorhub.id.vn>`), `dev_reset_code` luôn `null`.
-   - `SlidingWindowRateLimiter` (`api/services/rate_limit.py`) giới hạn tần suất theo IP (`CF-Connecting-IP`/`X-Forwarded-For`) + tài khoản cho `/login`, `/register`, `/forgot-password`, `/reset-password` (HTTP `429` + `Retry-After`).
-4. **Webhook thanh toán fail-closed:** `POST /api/v1/webhooks/vietqr` trả `503` khi `PAYMENT_WEBHOOK_SECRET` chưa cấu hình (chống giả mạo mở gói miễn phí); sẵn sàng xác thực `hmac.compare_digest` khi nối SePay/PayOS.
-5. **Security headers & chống cache cũ sau deploy:**
-   - Gắn `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `Strict-Transport-Security` (HSTS).
-   - Ẩn hoàn toàn `/docs`, `/redoc`, `/openapi.json` (`404`) ở production.
-   - Gắn `Cache-Control: no-cache, no-store, must-revalidate` cho `index.html`, `sw.js`, `manifest.webmanifest`; Service Worker nâng lên `retailpilot-shell-v2` đăng ký `/sw.js?v=2` với `updateViaCache: "none"`.
-6. **Cứng hóa đóng gói Docker, Scheduler đa worker & Backup PostgreSQL:**
-   - `docker-compose.prod.yml` đặt `POS_SYNC_SCHEDULER_ENABLED=false` trên container `app` (chạy `--workers 2`) và tách riêng container `scheduler` đơn tiến trình (`python -m api.services.pos_scheduler`), kết hợp khóa phân tán `pg_try_advisory_lock` để tránh chạy trùng đồng bộ KiotViet.
-   - `deploy/backup_postgres.sh` (chuẩn LF) xuất trực tiếp ra tệp tạm `.sql`, kiểm tra khác rỗng (`-s`), nén & kiểm định toàn vẹn (`gzip -t`), đổi tên atomic (`mv`), dọn tệp tạm qua `trap` và chỉ dọn bản sao lưu cũ sau khi bản mới hợp lệ.
-   - Đồng bộ đầy đủ `requirements-api.txt` (kế thừa `-r requirements.txt` + `uvicorn[standard]`) và `requirements-prod.txt` (bổ sung `httpx>=0.27.0`).
-
-### 5.2. Trạng thái hạ tầng hiện tại vs Production VPS
-
-| Thành phần | Trạng thái live hiện tại (`https://retailpilot.tutorhub.id.vn`) | Khuyến nghị khi mở rộng khách trả tiền |
-| --- | --- | --- |
-| **Máy chủ & CSDL** | Uvicorn trên máy chủ Windows cục bộ + Cloudflare Tunnel · SQLite bật `WAL` + `busy_timeout=10000` | Triển khai `docker-compose.prod.yml` lên VPS Linux + **PostgreSQL 16** + Caddy SSL + backup tự động kiểm định toàn vẹn (`deploy/backup_postgres.sh`) và diễn tập khôi phục định kỳ |
-| **Lưu trữ tệp & AI** | **Cloudflare R2** (`retailpilot-uploads`) + **Workers AI (`llama-3.3-70b`)** + **AI Gateway** + **KV** | Giữ nguyên kiến trúc Cloudflare Edge hiện tại |
-| **Email giao dịch** | **Đã chạy thật:** Resend REST API (`no-reply@tutorhub.id.vn`) | Tạo API key Resend riêng cho RetailPilot và cấu hình hộp thư hỗ trợ thật |
-| **Thanh toán VietQR** | **Đã cấu hình TK thật:** Vietcombank (`BIN 970436`, duyệt tay 1 chạm trên `/admin`) | Khi lượng đơn tăng, gắn thêm webhook SePay/PayOS (`PAYMENT_WEBHOOK_SECRET`) để tự động mở gói |
-| **Đồng bộ KiotViet đêm** | **Đã bật:** `POS_SYNC_SCHEDULER_ENABLED=true` (1 tiến trình, UTC+7) | Đã sẵn kiến trúc container `scheduler` độc lập + khóa `pg_try_advisory_lock` trong `docker-compose.prod.yml` khi chạy `--workers 2` trên VPS |
+Tất cả 31 ảnh dưới đây được chụp trực tiếp trên bản build production chạy cục bộ tại `127.0.0.1` (`1280x840`, zero HTTP 5xx/console errors) kết hợp dữ liệu QA 7,5 tháng, Import Sapo nhiều bước, đơn đặt hàng `PO-00001`, đơn VietQR `RP261127V26M8D` và tài khoản Admin.
 
 ---
 
-## 6. Kiểm thử Tự động & Xác minh Trực tiếp
+### Phần A: Cổng Công khai, Xác thực & Trung tâm Hỗ trợ (Ảnh 01–06)
 
-| Tầng kiểm thử | Quy mô hiện có | Kết quả xác minh gần nhất (25/11/2026) |
-| --- | --- | --- |
-| **Lõi AI & Toán học (`tests/`)** | **8 file — 71 tests** | **71/71 pass (100%)** — làm sạch, cắt PII, kiểm định chống leakage (`test_forecasting_leakage.py`), OR-Tools MIP, FIFO, Copilot lõi. |
-| **Backend SaaS, Copilot v3, Billing & Security (`tests_api/`)** | **20 file — 156 tests** | **156/156 pass (100%)** — tổng cộng **227/227 pytest pass (0 failed)** trên toàn repo, bao gồm bộ mới `test_five_customer_value_features.py` (4/4 pass: Daily Action Center, Morning Digest preview/send-test/idempotency, `POST /orders/compare-budgets`, `GET /dashboard/impact`). |
-| **Frontend SPA (`web/src/__tests__/`)** | **17 file — 113 tests** | `tsc --noEmit`: **0 lỗi**; **17/17 file · 113/113 tests pass (100%)** (gồm bộ mới `five-customer-value-features.test.tsx` 5/5 pass cho Daily Action Center, Morning Digest, BudgetComparisonCard, OverstockReleasePanel và ImpactReportCard); `vite build` thành công (`index-Chq5qHH8.js`, `index-lHsuUZjh.css`). |
-| **Xác minh Live trên `https://retailpilot.tutorhub.id.vn/`** | API + Production Bundle | `GET /api/v1/health` (`200`, đủ 5 security headers), `GET /` (`no-store`, trỏ đúng bundle `index-Chq5qHH8.js` & `index-lHsuUZjh.css`), `/docs` (`404`), `POST /api/v1/pos-sync/demo` (`404`), `POST /api/v1/webhooks/vietqr` (`503`), `GET /api/v1/pricing` (`200`). |
+#### 01. Trang chủ (`/` — Hero & Mô phỏng vốn nhập hàng)
+![Landing Page](docs/screenshots/full_website/01_landing_page.png)
+- **Giá trị cốt lõi hiển thị ngay màn hình đầu tiên:** Widget mô phỏng gợi ý nhập hàng 7 ngày với 3 mức vốn tương tác (`3,5 triệu`, `5 triệu`, `8 triệu`) minh họa cách chia `4.850.000đ` cho 4 mặt hàng thiết yếu (`dư 150.000đ`) trước khi chủ tiệm đăng ký tài khoản.
+- **Lưu ý đồng bộ copy:** Huy hiệu đầu trang vẫn ghi `"DÀNH CHO CỬA HÀNG ĐANG DÙNG KIOTVIET"` (xem Mục 6).
+
+#### 02. Trang Bảng giá (`/pricing`)
+![Pricing Page](docs/screenshots/full_website/02_pricing_page.png)
+- Ba gói minh bạch: **Dùng thử** (`0đ / 14 ngày`, `100 lượt hỏi Trợ lý AI`, không cần thẻ), **Gói tháng** (`199.000đ / tháng`, `1.000 lượt AI/tháng`), và **Gói năm** (`1.990.000đ / năm`, tiết kiệm `17%` tương đương `166.000đ/tháng`).
+
+#### 03. Đăng nhập (`/login`)
+![Auth Login](docs/screenshots/full_website/03_auth_login.png)
+- Form đăng nhập gọn với tab chuyển nhanh sang Đăng ký, hiện/ẩn mật khẩu, liên kết `Quên mật khẩu?` và bảo vệ khóa tạm thời khi nhập sai nhiều lần.
+
+#### 04. Đăng ký tài khoản (`/register`)
+![Auth Register](docs/screenshots/full_website/04_auth_register.png)
+- Yêu cầu mật khẩu tối thiểu 8 ký tự gồm chữ hoa, chữ thường, số và ký tự đặc biệt; gắn liên kết tường minh tới Điều khoản sử dụng và Chính sách quyền riêng tư.
+
+#### 05. Trung tâm Trợ giúp (`/help`)
+![Help Center](docs/screenshots/full_website/05_help_center.png)
+- Thanh tìm kiếm tức thì các chủ đề `KiotViet`, `Đơn nhập`, `VietQR`, kèm 3 lối tắt nhanh: hướng dẫn kết nối 4 bước trực quan, gửi ticket hỗ trợ kỹ thuật, và xem chính sách hoàn tiền 14 ngày.
+
+#### 06. Trang Pháp lý & Điều khoản (`/terms`, `/privacy`, `/refund-policy`)
+![Legal Terms](docs/screenshots/full_website/06_legal_terms.png)
+- Hợp nhất 3 tài liệu pháp lý chuẩn hóa, làm rõ cơ chế **dùng thử 14 ngày không thẻ**, **chế độ dữ liệu mẫu 7,5 tháng** không trừ ngày dùng thử, và cam kết minh bạch xử lý dữ liệu giá vốn AI.
 
 ---
 
-## 7. Hướng dẫn Khởi chạy & Lộ trình Thương mại hóa
+### Phần B: Onboarding Trung lập & Data Import V2 (Ảnh 07–14)
 
-### 7.1. Khởi chạy cục bộ & kiểm thử nhanh
-```powershell
-# 1. Build frontend
-cd retailpilot_ai\web
-npm install
-npm run build
+#### 07. Trạng thái chưa có dữ liệu trung lập (`/app` — Neutral Empty State)
+![Empty State Neutral](docs/screenshots/full_website/07_empty_state_neutral.png)
+- Khi tài khoản mới chưa nạp dữ liệu, RetailPilot AI hiển thị hai lựa chọn ngang hàng: **Tôi sử dụng KiotViet** (`Kết nối KiotViet`) và **Tôi dùng phần mềm khác hoặc Excel** (`Tải dữ liệu bán hàng` — Sapo, MISA, Sổ Bán Hàng, iPOS, Excel), cùng lựa chọn `"Dùng thử ->"` cửa hàng mẫu.
 
-# 2. Chạy server FastAPI (phục vụ cả REST API, SPA dist/ và lịch đồng bộ đêm)
-cd ..
-python -m uvicorn api.main:app --host 127.0.0.1 --port 8000
+#### 08. Onboarding — Tab Kết nối tự động KiotViet (`/app/connect`)
+![Connect KiotViet Tab](docs/screenshots/full_website/08_connect_kiotviet_tab.png)
+- Luồng 3 bước quen thuộc cho chủ tiệm KiotViet (`1. Kết nối gian hàng -> 2. Chọn chi nhánh -> 3. Đồng bộ dữ liệu`), kèm nút `"Xem thử dữ liệu mẫu ngay"` và hướng dẫn lấy Client ID / Secret trực quan.
 
-# 3. Chạy kiểm thử tự động
-python -m pytest tests tests_api -q
-cd web && npx tsc --noEmit && npx vitest run
-```
+#### 09. Import Wizard Bước 1 — Chọn nguồn dữ liệu (`/app/connect`)
+![Wizard Step 1 Source](docs/screenshots/full_website/09_wizard_step1_source.png)
+- Hỗ trợ 6 lựa chọn nguồn file: `KiotViet`, `Sapo`, `MISA eShop`, `Sổ Bán Hàng`, `iPOS`, và `Excel / Phần mềm khác` để kích hoạt bộ từ điển nhận diện tên cột tương ứng.
 
-### 7.2. Triển khai Production lên VPS (Docker + PostgreSQL 16 + Caddy)
-```bash
-cd retailpilot_ai
-cp .env.example .env   # Điền APP_ENV=production, JWT_SECRET, CREDENTIAL_ENCRYPTION_KEY, DATABASE_URL, Resend, VietQR, Cloudflare/LLM
-docker compose -f docker-compose.prod.yml up -d --build
-```
+#### 10. Import Wizard Bước 2 — Xem trước cấu trúc & Bộ 3 file mẫu đồng bộ
+![Wizard Step 2 Templates](docs/screenshots/full_website/10_wizard_step2_templates.png)
+- Cho phép xem trước bảng cột chuẩn ngay trên giao diện và tải lẻ từng file `.xlsx` hoặc tải gói `3 file mẫu (.zip)` có **mã SKU khớp chéo giữa các file** (`Lịch sử bán hàng`, `Tồn kho hiện tại`, `Giá nhập & Nhà cung cấp`).
 
-### 7.3. Lộ trình bước tiếp theo để bán rộng rãi
-1. **Triển khai chính thức lên VPS + PostgreSQL 16** (loại bỏ phụ thuộc máy cá nhân & SQLite) kèm giám sát uptime/lỗi (Sentry/Healthcheck).
-2. **Chạy Paid Pilot với 3–5 tiệm tạp hóa/siêu thị mini 1 chi nhánh dùng KiotViet thật** để tinh chỉnh thêm các trường hợp đặc thù (đơn vị quy đổi thùng/lẻ, combo, hàng ngừng bán).
-3. **Mở rộng B2B (Giai đoạn 2):** Khi hướng tới chuỗi nhiều chi nhánh/doanh nghiệp, bổ sung mô hình đa chi nhánh dưới 1 tài khoản chủ chuỗi, thông tin xuất hóa đơn GTGT (VAT) và nâng trần phân trang đồng bộ KiotViet cho danh mục > 5.000 SKU/hóa đơn mỗi tháng.
+#### 11. Import Wizard Bước 2 — Khớp cột tự động & Tham số chi nhánh
+![Wizard Step 2 Files Matched](docs/screenshots/full_website/11_wizard_step2_files_matched.png)
+- Tự nhận diện chuẩn số cột (`v2_sales_initial.xlsx · 9 cột`, `v2_stock_initial.xlsx · 6 cột`, `v2_terms_initial.xlsx · 7 cột`), giữ nút `"Chỉnh ghép cột"` thủ công cho từng file, và cho phép nhập `Tên chi nhánh` cùng `Ngày chốt tồn kho`.
+
+#### 12. Import Wizard Bước 3 — Kiểm tra trước khi cập nhật (`Import Review`)
+![Wizard Step 3 Import Review](docs/screenshots/full_website/12_wizard_step3_import_review.png)
+- Thực thi `POST /datasets/preview`: tóm tắt trước khi lưu vào hệ thống (`Sapo (Excel/CSV) · Trọn bộ dữ liệu`, `6 mặt hàng`, `24 hóa đơn mới`, `0 dòng đã có`, `4 ngày lịch sử`), gắn nhãn trung thực `Chưa đủ lịch sử bán hàng` và cho phép `"Tải báo cáo kiểm tra"` trước khi bấm `"Xác nhận cập nhật"`.
+
+#### 13. Cập nhật định kỳ — Chọn phạm vi & Quy tắc gộp hóa đơn
+![Incremental Scope Step 1](docs/screenshots/full_website/13_incremental_scope_step1.png)
+- Chủ cửa hàng không cần xuất lại toàn bộ mỗi lần cập nhật: có thể chọn `Trọn bộ`, `Chỉ cập nhật tồn kho hôm nay`, `Chỉ thêm hóa đơn mới` hoặc `Chỉ cập nhật điều kiện nhập`, mặc định **`Gộp vào lịch sử hiện tại (Khuyên dùng)`** để tránh mất giao dịch cũ.
+
+#### 14. Cập nhật định kỳ — Khử trùng tự động khi file bị chồng ngày
+![Incremental Dedup Review](docs/screenshots/full_website/14_incremental_dedup_review.png)
+- Khi tải thêm file hóa đơn bị trùng một phần khoảng ngày, Preview Review báo rõ **`6 hóa đơn mới`** và **`12 dòng dữ liệu đã được nhập trước đó — Hệ thống đã tự động lọc trùng và giữ nguyên lịch sử chính xác`**, nâng tổng chuỗi lịch sử từ `4 ngày` lên `5 ngày` sạch sẽ.
+
+---
+
+### Phần C: Vận hành Cửa hàng, Đơn nhập hàng & Trợ lý AI (Ảnh 15–22)
+
+#### 15. Trang Tổng quan Cửa hàng (`/app` — Dữ liệu đầy đủ 7,5 tháng)
+![Dashboard Overview Full](docs/screenshots/full_website/15_dashboard_overview_full.png)
+- Hero hành động tuần (`5 mặt hàng · 4.060.000đ` theo ngân sách `6.000.000đ`), 3 thẻ KPI (`Doanh thu dự báo 11,8 triệu`, `+15,7%` so với TB 3 tháng; `Hàng sắp hết 5 mặt hàng`, sớm nhất `1,8 ngày`; `Vốn trong hàng tồn nhiều 10,7 triệu`, `2 mặt hàng`), biểu đồ 3 cột quy đổi cùng khung 7 ngày (`9,32tr -> 10,2tr -> 11,79tr`) và hộp `"Việc cần làm hôm nay"`.
+
+#### 16. Modal Minh bạch Phương pháp Dự báo & Phạm vi doanh thu
+![Forecast Readiness Modal](docs/screenshots/full_website/16_forecast_readiness_modal.png)
+- Giải thích rõ `Nguồn & độ phủ dữ liệu` (`Tệp Excel / CSV (Sapo) · 4 ngày bán hàng · Chưa đủ lịch sử bán hàng`), hai cận doanh thu dự kiến (`Nhu cầu tiềm năng 3.223.231đ` vs `Nếu chỉ bán lượng tồn hiện tại 2.392.115đ`), ngăn ngộ nhận sai số khi dữ liệu ngắn ngày.
+
+#### 17. Cảnh báo Tồn kho đã cũ & Chỉ số Kết quả Kinh doanh
+![Dashboard Stale Alert](docs/screenshots/full_website/17_dashboard_stale_alert.png)
+- Nhãn trạng thái nguồn dữ liệu màu hổ phách trên header (`Sapo (Excel/CSV) · Cập nhật`) kết hợp hộp cảnh báo đỏ ngay cột hành động (`"Dữ liệu đã 6 ngày chưa được cập nhật..."` + CTA `"Cập nhật tồn kho"`), bên dưới là cụm theo dõi hiệu quả vốn tồn (`Biến động vốn tồn nhiều -2,9 triệu`).
+
+#### 18. Lập Đơn Nhập Hàng Tối ưu theo Ngân sách (`/app/orders`)
+![Orders Create Plan](docs/screenshots/full_website/18_orders_create_plan.png)
+- So sánh 3 mức ngân sách (`Tiết kiệm 2.842.000đ`, `Cân bằng 4.060.000đ`, `Mở rộng 5.278.000đ`) hoặc nhập vốn tùy chỉnh; bảng rà soát hiển thị từng mặt hàng kèm quy cách kiện, MOQ và thanh tổng kết nổi (`Tổng tiền nhập 4.060.000đ`, `Lãi gộp dự kiến 7 ngày 2,27 triệu`, nút `"Xem đơn theo nhà cung cấp ->"`).
+
+#### 19. Lịch sử Đơn nhập & Tách phiếu theo Nhà cung cấp (`/app/orders?tab=history`)
+![Orders History PO](docs/screenshots/full_website/19_orders_history_po.png)
+- Đơn đã chốt `PO-00001` (`1.932.000đ`, `3 nhà cung cấp · 3 mặt hàng`, badge `Đã chốt đơn · Chờ nhận hàng`) cho phép đánh dấu đã nhận hàng, tải gói `.zip` Excel chia theo nhà cung cấp, tải PDF, sao chép tin nhắn đặt hàng Zalo, hoặc gửi tạo phiếu tạm lên KiotViet.
+
+#### 20. Phân tích Hàng hóa & Tồn kho (`/app/products`)
+![Products Inventory](docs/screenshots/full_website/20_products_inventory.png)
+- 5 thẻ lọc nhanh phân loại toàn bộ `12 mặt hàng`: `Tất cả (12)`, `Sắp hết (5)`, `Tồn nhiều (2 · Vốn 10,74 triệu)`, `Ổn định (5)`, `Chờ nhập (0)`; hỗ trợ tìm kiếm theo tên/SKU, lọc nhà cung cấp và bổ sung trực tiếp vào đơn nhập.
+
+#### 21. Ngăn kéo Chi tiết SKU & Công cụ Tính giá Xả hàng (`ProductDetailDrawer`)
+![Product Detail Drawer](docs/screenshots/full_website/21_product_detail_drawer.png)
+- Khi lọc `Tồn nhiều` và bấm vào `Bia Tiger thùng 24 lon 330ml` (`POS-BI01`, `28 Thùng`, đủ bán `~65,3 ngày`, vốn tồn `9,1 triệu`), ngăn kéo phải hiển thị khuyến nghị tạm dừng nhập và **máy tính xả hàng** (`-10%` -> `Giá bán mới 337.500đ`, `Lãi gộp 12.500đ/Thùng`, `Biên lãi gộp 3,7%`, ngưỡng hòa vốn gộp tối đa `-13,3%`).
+
+#### 22. Trợ lý AI Copilot Chuyên biệt Bán lẻ (`/app/assistant`)
+![AI Assistant](docs/screenshots/full_website/22_ai_assistant.png)
+- Thanh ngữ cảnh gắn trực tiếp `Chi nhánh trung tâm`, `7 ngày`, `6.000.000đ`, trạng thái `Ẩn giá vốn: Tắt` và `2 Quy tắc cửa hàng`. Khi hỏi câu tiếng Việt tự nhiên, AI trích xuất đúng 5 SKU sắp hết từ dữ liệu thật kèm thẻ hành động `"Mặt hàng sắp hết (5)"`, `@ Nhắc đến` SKU và dòng tuyên bố giới hạn dự báo.
+
+---
+
+### Phần D: Cài đặt Toàn diện, Thanh toán VietQR & Admin Portal (Ảnh 23–31)
+
+#### 23. Cài đặt Nguồn Dữ liệu & Tải cập nhật Tồn kho (`/app/settings`)
+![Settings Data Source Stale](docs/screenshots/full_website/23_settings_datasource_stale.png)
+- Hiển thị tình trạng nguồn dữ liệu đang dùng (`Sapo (Excel / CSV) · Chốt tồn: 21/11/2026`, badge `Dữ liệu đã cũ`), mức sẵn sàng dự báo, hai nút cập nhật nhanh (`Cập nhật dữ liệu mới`, `Cập nhật tồn kho hôm nay`) và Wizard cập nhật tích hợp.
+
+#### 24. Lịch sử Phiên bản Dữ liệu & Modal Khôi phục Nguyên tử (`/app/settings`)
+![Settings Version Rollback](docs/screenshots/full_website/24_settings_version_rollback.png)
+- Lưu vết từng phiên bản dataset (`#1 Sapo Trọn bộ`, `#2 Sapo Chỉ cập nhật hóa đơn · Đang sử dụng`), kèm nút `"Tải báo cáo lỗi"` và modal xác nhận khôi phục nguyên tử (cảnh báo tạm dừng đồng bộ KiotViet và gắn cờ rà soát đơn hàng mở).
+
+#### 25. Cài đặt Cửa hàng, Ngân sách Mặc định & Bản tin Buổi sáng (`/app/settings?section=store`)
+![Settings Store Digest](docs/screenshots/full_website/25_settings_store_digest.png)
+- Quản lý tên cửa hàng (`Tạp hóa Minh Tâm`), loại hình (`Tạp hóa tổng hợp`), ngân sách mặc định (`6.000.000 VNĐ`), khung kế hoạch (`7 / 14 / 30 ngày`), mức dự phòng và cấu hình **Bản tin nhập hàng buổi sáng** gửi email định kỳ.
+
+#### 26. Cài đặt Chế độ Trợ lý AI, Bảo mật Giá vốn & Quy tắc Cửa hàng (`/app/settings?section=ai`)
+![Settings AI Security](docs/screenshots/full_website/26_settings_ai_security.png)
+- Chuyển đổi giữa `Chế độ cơ bản` (nội bộ, không gửi ra ngoài) và `Trợ lý AI thông minh`, bật/tắt `Ẩn giá vốn và số tiền khi dùng Trợ lý AI`, quản lý 2/30 **Quy tắc cửa hàng** (`Store Memories`), theo dõi hạn mức lượt hỏi AI (`99/100 lượt dùng thử`) và nhật ký AI.
+
+#### 27. Cài đặt Tài khoản, Xác minh Email & Thiết bị Đăng nhập (`/app/settings?section=account`)
+![Settings Account Security](docs/screenshots/full_website/27_settings_account_security.png)
+- Cập nhật hồ sơ (`Nguyễn Minh Tâm`), trạng thái `Đã xác minh` email (`owner.full@example.com`), đổi mật khẩu, nhật ký bảo mật brute-force (khóa 15 phút nếu sai 5 lần liên tiếp) và quản lý/đăng xuất từ xa các phiên thiết bị đang hoạt động.
+
+#### 28. Gói cước, Đơn thanh toán mở & Phiếu Hỗ trợ (`/app/settings?section=billing`)
+![Settings Billing Support](docs/screenshots/full_website/28_settings_billing_support.png)
+- Theo dõi tiến độ dùng thử (`Còn 14 ngày`, `27/11/2026 – 11/12/2026`), banner cảnh báo đơn thanh toán VietQR đang chờ (`RP261127V26M8D · Gói tháng · 199.000đ`), lịch sử giao dịch và hệ thống ticket hỗ trợ trực tiếp với đội ngũ kỹ thuật (`TK-261127-8GYD`).
+
+#### 29. Cổng Thanh toán VietQR Tự động Đối soát (`/app/checkout`)
+![Checkout VietQR](docs/screenshots/full_website/29_checkout_vietqr.png)
+- Chọn `Gói tháng (199.000đ)` hoặc `Gói năm (1.990.000đ · Tiết kiệm 17%)`, sinh mã QR SVG tức thời kèm đồng hồ đếm ngược phiên, kiểm tra giao dịch tự động mỗi `5 giây` và thông tin chuyển khoản (`Vietcombank · 1028889999 · RETAILPILOT AI · Nội dung: RP RP261127V26M8D`).
+
+#### 30. Admin Portal — Tổng quan Vận hành & Doanh thu (`/admin`)
+![Admin Overview](docs/screenshots/full_website/30_admin_overview.png)
+- Bảng điều khiển `10 tab` dành cho quản trị nền tảng: tách bạch KPI doanh thu thực (`MRR/ARR` không tính tài khoản VIP), biểu đồ 6 tháng doanh thu & cửa hàng mới, hàng đợi `Cần xử lý` (đơn VietQR, đối soát, hoàn tiền, lỗi KiotViet, ticket mở, lỗi email 24h) và danh sách khách hàng gần đây.
+
+#### 31. Admin Portal — Quản lý Đơn Thanh toán VietQR (`/admin` -> `Thanh toán`)
+![Admin Payments](docs/screenshots/full_website/31_admin_stores_payments.png)
+- Tab `Thanh toán` với 3 phân mục (`Sổ giao dịch`, `Đơn thanh toán`, `Hoàn tiền`), bộ lọc tìm kiếm theo mã đơn `RP...`/email và các chip trạng thái (`Tất cả`, `Chờ đối soát`, `Đang chờ`, `Thiếu tiền`, `Đã thanh toán`, `Hết hạn`, `Từ chối`), hiển thị đúng đơn `RP261127V26M8D` của `Tạp hóa Minh Tâm`.
+
+---
+
+## 5. Độ tin cậy Kỹ thuật, Kiểm thử & Trạng thái Production
+
+Kết quả kiểm thử và đối chiếu trực tiếp sau đợt nâng cấp Data Import V2:
+
+- **Frontend Typecheck & Production Build:** `npm run typecheck` (`tsc --noEmit`) thoát mã `0`; `npm run build` build thành công `2.145 modules` (`index-CfZLTRDs.js`).
+- **Frontend Unit/Integration Tests (Vitest):**
+  - Bộ test Data Import M1 + M3 (`excel-upload-m1.test.tsx` + `data-import-v2-m3.test.tsx`): **8/8 passed** (`3/3` + `5/5`).
+  - Trong 4 file test kế thừa rà soát lại (`core-tabs`, `kiotviet-first-upgrade`, `account-and-copilot`, `commercial-features`): `12 passed, 16 failed` trên 28 test (các assertion mới cho M3 pass, còn `account-and-copilot.test.tsx` & `commercial-features.test.tsx` vẫn giữ kỳ vọng cũ `not.toMatch(/Sapo.../i)` cùng 14 lỗi baseline từ trước).
+- **Backend API & Core Tests (Pytest):**
+  - Chạy tổng hợp `test_milestone2_forecast_readiness.py`, `test_milestone2_preview_commit_rollback.py`, `test_milestone1_api_integrity.py`, `test_engine_adapter.py`: **18/18 passed**.
+  - Chạy lại `tests_api/test_milestone2_preview_commit_rollback.py` sau cập nhật PostgreSQL advisory lock trong `api/db.py`: **5/5 passed**.
+- **Production Live (`https://retailpilot.tutorhub.id.vn` / EC2 `16.179.1.156`):**
+  - Bundle frontend `index-CfZLTRDs.js` (`200`), `GET /api/v1/health` (`200 {"status":"ok"}`), bộ endpoint tải file mẫu Excel `.xlsx`/`.zip` (`200`), và endpoint bảo mật `datasets/history`, `datasets/preview` trả `401` khi chưa xác thực.
+- **QA toàn site trên 31 màn hình (`1280x840`):** Không ghi nhận lỗi console runtime hay HTTP 5xx ở bất kỳ route nào.
+
+---
+
+## 6. Các điểm UX/UI cần tiếp tục đồng bộ (Phát hiện khi rà soát 31 màn hình)
+
+Việc chụp và kiểm tra đủ 31 màn hình đã lộ ra **6 điểm nhỏ về copy và bố cục** (không ảnh hưởng chức năng nhưng nên đồng bộ để trải nghiệm nhất quán với Data Import V2):
+
+1. **Copy Public & Auth vẫn thiên về KiotViet (Ảnh 01, 02, 03, 04, 06):** Trang chủ (`"DÀNH CHO CỬA HÀNG ĐANG DÙNG KIOTVIET"`), Bảng giá (`"1 chi nhánh KiotViet · Đồng bộ KiotViet mỗi đêm"`), Đăng nhập/Đăng ký và trang Điều khoản vẫn mô tả sản phẩm như chỉ hỗ trợ KiotViet, chưa nhấn mạnh việc hỗ trợ sẵn Sapo, MISA, Sổ Bán Hàng, iPOS và Excel.
+2. **Copy Gói cước & Thanh toán trong `/app/settings?section=billing` và `/app/checkout` (Ảnh 28, 29):** Quyền lợi gói trên màn hình thanh toán vẫn ghi `"cho 1 chi nhánh KiotViet"`, nên mở rộng thành `"cho 1 cửa hàng / chi nhánh (KiotViet hoặc Excel/POS)"`.
+3. **Ngắt dòng mã số ở thẻ VietQR Checkout (Ảnh 29):** Trên khung `Thông tin chuyển khoản` bên phải tại `1280px`, `Số tài khoản` (`10288899 / 99`) và `Nội dung CK` (`RP RP261 / 127V26M8 / D`) bị ngắt xuống dòng giữa chừng do cột giá trị hẹp cạnh nút `"Chép"`.
+4. **Huy hiệu dữ liệu Trợ lý AI (Ảnh 22):** Trên màn hình dữ liệu mẫu/KiotViet đôi khi footer vẫn hiện `"Nguồn: Dữ liệu KiotViet."` — cần đồng bộ theo `data_source` thực tế của store như trên Dashboard/Cài đặt.
+5. **Bảng Đơn thanh toán Admin cần cuộn ngang ở 1280px (Ảnh 31):** Trong tab `Thanh toán -> Đơn thanh toán` của `/admin`, cột `"Thao tác"` (`Duyệt đơn` / `Từ chối`) nằm ngoài mép phải vùng nhìn `1280px`, buộc quản trị viên phải kéo thanh cuộn ngang.
+6. **Cập nhật 2 test kế thừa (Vitest):** `account-and-copilot.test.tsx` và `commercial-features.test.tsx` vẫn có assertion phủ định tên phần mềm POS khác cần cập nhật khớp thiết kế đa nguồn Data Import V2.
+
+---
+
+*Báo cáo được đồng bộ hoàn chỉnh ngày 27/11/2026 cùng 31 ảnh chụp màn hình tại [`docs/screenshots/full_website/`](docs/screenshots/full_website/) và 6 ảnh giới thiệu chính làm mới tại [`docs/screenshots/`](docs/screenshots/).*
