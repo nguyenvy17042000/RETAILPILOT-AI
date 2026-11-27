@@ -193,7 +193,7 @@ export function PaymentResultPage() {
               to="/app"
               className="min-h-[40px] px-4 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center transition-colors"
             >
-              Về Tổng quan
+              Về Dự báo
             </Link>
           }
         />

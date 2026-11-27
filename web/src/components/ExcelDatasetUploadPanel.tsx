@@ -87,7 +87,7 @@ const UPDATE_SCOPE_OPTIONS: readonly {
   {
     value: "terms_only",
     label: "Chỉ cập nhật điều kiện nhập",
-    hint: "Cập nhật giá nhập, quy cách, MOQ & nhà cung cấp",
+    hint: "Cập nhật giá nhập, quy cách kiện, mức đặt tối thiểu & nhà cung cấp",
   },
 ];
 
@@ -163,7 +163,7 @@ const TEMPLATE_SPECS: readonly TemplateSpec[] = [
     title: "Giá nhập & Nhà cung cấp",
     requirementLabel: "Tùy chọn",
     required: false,
-    description: "Giá nhập, quy cách kiện, MOQ và tên nhà cung cấp để gom đơn & tạo tin nhắn Zalo.",
+    description: "Giá nhập, quy cách kiện, mức đặt tối thiểu và tên nhà cung cấp để gom đơn & tạo tin nhắn Zalo.",
     columns: [
       { name: "Mã hàng", required: "required" },
       { name: "ĐVT", required: "required" },

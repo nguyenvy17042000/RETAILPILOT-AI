@@ -1,7 +1,5 @@
 import {
-  AlertCircle,
   Check,
-  CheckCircle2,
   Copy,
   Loader2,
   Pencil,
@@ -37,6 +35,7 @@ export interface MessageListProps {
   missingCostCount?: number;
   selectedProduct?: SelectedProductContext | null;
   branchName?: string | null;
+  dataSourceLabel?: string | null;
   isExpired?: boolean;
   lastSyncFooter?: string | null;
   wideLayout?: boolean;
@@ -102,10 +101,12 @@ function messageUsesOptimizer(msg: CopilotChatMessage): boolean {
 
 function resolveMessageSourceAttribution(
   msg: CopilotChatMessage,
-  lastSyncFooter: string | null
+  lastSyncFooter: string | null,
+  dataSourceLabel?: string | null
 ): { label: string; isStoreData: boolean; syncTime: string | null } | null {
   const sourceKind = msg.context?.source_kind;
   const intent = msg.intent;
+  const resolvedSource = (dataSourceLabel || "").trim() || "dữ liệu cửa hàng";
 
   if (
     sourceKind === "user_profile" ||
@@ -136,7 +137,7 @@ function resolveMessageSourceAttribution(
 
   if (messageUsesOptimizer(msg)) {
     return {
-      label: "Nguồn: Dữ liệu KiotViet và gợi ý nhập hàng.",
+      label: `Nguồn: ${resolvedSource} và gợi ý nhập hàng.`,
       isStoreData: true,
       syncTime: lastSyncFooter,
     };
@@ -144,7 +145,7 @@ function resolveMessageSourceAttribution(
 
   if (messageUsesStoreData(msg)) {
     return {
-      label: "Nguồn: Dữ liệu KiotViet.",
+      label: `Nguồn: ${resolvedSource}.`,
       isStoreData: true,
       syncTime: lastSyncFooter,
     };
@@ -165,6 +166,7 @@ export function MessageList({
   missingCostCount = 0,
   selectedProduct = null,
   branchName = null,
+  dataSourceLabel = null,
   isExpired = false,
   lastSyncFooter = null,
   wideLayout = false,
@@ -174,7 +176,6 @@ export function MessageList({
     messages,
     messagesLoading,
     isStreaming,
-    liveToolSteps,
     streamingText,
     liveCards,
     sendQuestion,
@@ -211,7 +212,7 @@ export function MessageList({
     if (messageEndRef.current && typeof messageEndRef.current.scrollIntoView === "function") {
       messageEndRef.current.scrollIntoView({ behavior: "smooth", block: "end" });
     }
-  }, [messages.length, isStreaming, liveToolSteps.length, liveCards.length, streamingText]);
+  }, [messages.length, isStreaming, liveCards.length, streamingText]);
 
   // Cancel inline editing if streaming starts
   useEffect(() => {
@@ -423,8 +424,9 @@ export function MessageList({
             missingCostCount={missingCostCount}
             selectedProduct={selectedProduct}
             branchName={branchName}
+            dataSourceLabel={dataSourceLabel}
             disabled={isExpired || isStreaming}
-            onSelectPrompt={(question) => void sendQuestion(question)}
+            onSelectPrompt={(question) => void sendQuestion(question, { currentPage })}
           />
         </div>
       )}
@@ -507,7 +509,7 @@ export function MessageList({
             const isLatestAssistant = msgIdx === lastAssistantIdx;
             const widthClass = messageHasWideCard(msg) ? wideCardWidthClass : proseWidthClass;
             const hasDownNoteOpen = downNoteMsgId === msg.id;
-            const sourceInfo = resolveMessageSourceAttribution(msg, lastSyncFooter);
+            const sourceInfo = resolveMessageSourceAttribution(msg, lastSyncFooter, dataSourceLabel);
 
             return (
               <article key={msg.id} className={`${widthClass} flex items-start gap-2.5 sm:gap-3`}>
@@ -729,7 +731,7 @@ export function MessageList({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-[13px] font-medium text-[#0F7B4F]">
                 <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" strokeWidth={2} aria-hidden="true" />
-                <span>Trợ lý AI đang xử lý...</span>
+                <span>Trợ lý đang phân tích dữ liệu cửa hàng...</span>
               </div>
               <button
                 type="button"
@@ -740,36 +742,6 @@ export function MessageList({
                 <span>Dừng</span>
               </button>
             </div>
-
-            {liveToolSteps.length > 0 && (
-              <ul className="space-y-1.5 text-xs">
-                {liveToolSteps.map((step) => (
-                  <li
-                    key={step.tool_id}
-                    className={`flex items-center gap-2 ${
-                      step.status === "done"
-                        ? "text-[#0F7B4F]"
-                        : step.status === "failed"
-                          ? "text-[#C0362C]"
-                          : "text-[#111C16] font-medium"
-                    }`}
-                  >
-                    {step.status === "done" ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                    ) : step.status === "failed" ? (
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0" strokeWidth={2} aria-hidden="true" />
-                    ) : (
-                      <Loader2
-                        className="w-3.5 h-3.5 animate-spin text-[#0F7B4F] shrink-0"
-                        strokeWidth={2}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span>{step.label}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
 
             {/* Live Cards Already Emitted During Tool Rounds */}
             {liveCards.length > 0 && (

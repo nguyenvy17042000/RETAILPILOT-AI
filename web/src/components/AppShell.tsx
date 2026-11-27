@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  Bell,
   BookOpen,
   CheckCircle2,
   ChevronDown,
   CreditCard,
   FileSpreadsheet,
-  Home,
   LifeBuoy,
   Link2,
   LogOut,
@@ -17,6 +17,7 @@ import {
   ShoppingCart,
   Sparkles,
   Store,
+  TrendingUp,
   User,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -26,22 +27,20 @@ import { ApiError, apiRequest, formatPosSourceLabel, type PosSyncRunResponse } f
 import { useAuth } from "../lib/auth";
 import { computeDataFreshness } from "../lib/dataFreshness";
 import { useNotify } from "../lib/notifications";
+import { useWorkspace } from "../lib/workspace";
+import { CopilotDrawer } from "./CopilotDrawer";
 import { DemoModeBanner } from "./DemoModeBanner";
 import { NotificationBell } from "./NotificationBell";
 import { PaywallModal } from "./PaywallModal";
 import { SystemAnnouncementBanner } from "./SystemAnnouncementBanner";
 
 const PRIMARY_NAV_ITEMS = [
-  { label: "Tổng quan", to: "/app", icon: Home, end: true },
+  { label: "Dự báo", to: "/app", icon: TrendingUp, end: true },
   { label: "Nhập hàng", to: "/app/orders", icon: ShoppingCart, end: false },
   { label: "Hàng hóa", to: "/app/products", icon: Package, end: false },
 ] as const;
 
-const MOBILE_NAV_ITEMS = [
-  ...PRIMARY_NAV_ITEMS,
-  { label: "Trợ lý AI", to: "/app/assistant", icon: Sparkles, end: false },
-  { label: "Cài đặt", to: "/app/settings", icon: Settings, end: false },
-] as const;
+const MOBILE_NAV_ITEMS = PRIMARY_NAV_ITEMS;
 
 const SYNC_INVALIDATE_KEYS = [
   ["dashboard-summary"],
@@ -92,6 +91,7 @@ export interface AppShellProps {
 
 export function AppShell({ children }: AppShellProps) {
   const { user, store, subscription, isExpired, isPendingActivation, logout, refreshMe } = useAuth();
+  const { copilotOpen, setCopilotOpen } = useWorkspace();
   const notify = useNotify();
   const queryClient = useQueryClient();
   const [paywallOpen, setPaywallOpen] = useState(false);
@@ -101,7 +101,9 @@ export function AppShell({ children }: AppShellProps) {
   const mobileAccountMenuRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const isAssistantPath = location.pathname.startsWith("/app/assistant");
+  const isAssistantPath =
+    location.pathname.startsWith("/app/assistant") || location.pathname.startsWith("/app/copilot");
+  const isOrdersPath = location.pathname.startsWith("/app/orders");
   const isSettingsPath = location.pathname.startsWith("/app/settings");
   const activeAccountSection = (() => {
     if (!isSettingsPath) {
@@ -110,17 +112,23 @@ export function AppShell({ children }: AppShellProps) {
     const raw = new URLSearchParams(location.search).get("section")?.trim().toLowerCase();
     if (
       raw === "profile" ||
+      raw === "account" ||
       raw === "security" ||
       raw === "sessions" ||
-      raw === "danger" ||
+      raw === "danger"
+    ) {
+      return "account";
+    }
+    if (
       raw === "store" ||
+      raw === "notifications" ||
       raw === "kiotviet" ||
       raw === "quality" ||
       raw === "billing" ||
       raw === "ai" ||
       raw === "support"
     ) {
-      return raw;
+      return raw === "quality" ? "kiotviet" : raw;
     }
     if (raw === "settings") {
       return "ai";
@@ -259,38 +267,44 @@ export function AppShell({ children }: AppShellProps) {
 
   const accountMenuItems = [
     {
-      section: "profile" as const,
-      label: "Tài khoản & bảo mật",
-      to: "/app/settings?section=profile",
-      icon: User,
-    },
-    {
-      section: "store" as const,
-      label: "Cài đặt cửa hàng",
-      to: "/app/settings?section=store",
-      icon: Settings,
-    },
-    {
       section: "kiotviet" as const,
-      label: "Nguồn dữ liệu & kết nối",
+      label: "Dữ liệu cửa hàng",
       to: "/app/settings?section=kiotviet",
       icon: Link2,
     },
     {
-      section: "billing" as const,
-      label: "Gói cước & thanh toán",
-      to: "/app/settings?section=billing",
-      icon: CreditCard,
+      section: "store" as const,
+      label: "Cửa hàng",
+      to: "/app/settings?section=store",
+      icon: Settings,
+    },
+    {
+      section: "notifications" as const,
+      label: "Thông báo",
+      to: "/app/settings?section=notifications",
+      icon: Bell,
     },
     {
       section: "ai" as const,
-      label: "Trợ lý AI & bảo mật",
+      label: "Trợ lý AI",
       to: "/app/settings?section=ai",
       icon: ShieldCheck,
     },
     {
+      section: "account" as const,
+      label: "Tài khoản & bảo mật",
+      to: "/app/settings?section=account",
+      icon: User,
+    },
+    {
+      section: "billing" as const,
+      label: "Gói dịch vụ",
+      to: "/app/settings?section=billing",
+      icon: CreditCard,
+    },
+    {
       section: "support" as const,
-      label: "Yêu cầu hỗ trợ",
+      label: "Trợ giúp",
       to: "/app/settings?section=support",
       icon: LifeBuoy,
     },
@@ -381,13 +395,7 @@ export function AppShell({ children }: AppShellProps) {
 
       <div className="p-1.5 space-y-0.5">
         {accountMenuItems.map(({ section, label, to, icon: Icon }) => {
-          const isSectionActive =
-            activeAccountSection === section ||
-            (section === "profile" &&
-              (activeAccountSection === "security" ||
-                activeAccountSection === "sessions" ||
-                activeAccountSection === "danger")) ||
-            (section === "kiotviet" && activeAccountSection === "quality");
+          const isSectionActive = activeAccountSection === section;
           return (
             <Link
               key={section}
@@ -474,21 +482,8 @@ export function AppShell({ children }: AppShellProps) {
             ))}
           </nav>
 
-          {/* Compact Right Utilities: Dedicated AI Workspace Button + KiotViet Status + Store Dropdown */}
+          {/* Compact Right Utilities: Data Source Status + Notification Bell + Store Account Menu */}
           <div className="flex items-center gap-2 shrink-0">
-            <NavLink
-              to="/app/assistant"
-              className={({ isActive }) =>
-                `min-h-[36px] px-3.5 rounded-[9px] border inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 ${
-                  isActive
-                    ? "border-[#0F7B4F] bg-[#0F7B4F] text-[#FFFFFF]"
-                    : "border-[#C6DFD2] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F]"
-                }`
-              }
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-              <span>Trợ lý AI</span>
-            </NavLink>
             {store && isKiotVietConnected ? (
               isStaff ? (
                 <span
@@ -748,19 +743,19 @@ export function AppShell({ children }: AppShellProps) {
         </main>
       </div>
 
-      {/* Mobile Fixed 5-Tab Bottom Bar (< 1024px) */}
+      {/* Mobile Fixed 3-Tab Bottom Bar (< 1024px) */}
       <nav
         aria-label="Điều hướng dưới cùng"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFFFF] border-t border-[#E3E7E4]"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-3">
           {MOBILE_NAV_ITEMS.map(({ label, to, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `min-h-[56px] py-2 px-0.5 flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors duration-150 ${
+                `min-h-[56px] py-2 px-1 flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors duration-150 ${
                   isActive ? "text-[#0F7B4F] font-semibold" : "text-[#526058]"
                 }`
               }
@@ -771,6 +766,26 @@ export function AppShell({ children }: AppShellProps) {
           ))}
         </div>
       </nav>
+
+      {/* Global Contextual AI Assistant Floating Button */}
+      {!isAssistantPath && !copilotOpen && (
+        <button
+          type="button"
+          onClick={() => setCopilotOpen(true)}
+          aria-label="Hỏi trợ lý AI"
+          aria-expanded={copilotOpen}
+          aria-controls="copilot-drawer-slot"
+          className={`fixed right-4 lg:right-6 z-40 min-h-[44px] px-4 rounded-full bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-[13.5px] font-semibold shadow-[0_10px_28px_rgba(15,123,79,0.28)] inline-flex items-center gap-2 transition-all duration-150 cursor-pointer ${
+            isOrdersPath ? "bottom-[142px] lg:bottom-[88px]" : "bottom-[72px] lg:bottom-6"
+          }`}
+        >
+          <Sparkles className="w-4 h-4 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+          <span>Hỏi trợ lý AI</span>
+        </button>
+      )}
+
+      {/* Contextual AI Copilot Drawer mounted across all workspace routes */}
+      <CopilotDrawer />
 
       {/* Persistent Paywall Modal listening to HTTP 402 & manual open */}
       <PaywallModal open={paywallOpen} onClose={() => setPaywallOpen(false)} />

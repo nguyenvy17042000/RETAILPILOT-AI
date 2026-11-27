@@ -66,7 +66,7 @@ export function ContextBar({
       {/* Row 1: Clean Context Pills (Store · Horizon · Budget · Ẩn giá vốn) */}
       <div className="flex flex-wrap items-center gap-1.5 text-xs min-w-0 max-w-full">
         <span
-          title="Chi nhánh KiotViet đang hoạt động"
+          title="Chi nhánh đang xem"
           className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[8px] bg-[#F6F7F6] border border-[#E3E7E4] text-[#111C16] font-medium max-w-[180px] min-w-0"
         >
           <Store className="w-3.5 h-3.5 text-[#526058] shrink-0" strokeWidth={1.7} aria-hidden="true" />

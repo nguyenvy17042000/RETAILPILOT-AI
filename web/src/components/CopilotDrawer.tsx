@@ -25,6 +25,7 @@ import {
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { CopilotProvider, useCopilot, useOptionalCopilot } from "../lib/copilot";
+import { computeDataFreshness } from "../lib/dataFreshness";
 import { useNotify } from "../lib/notifications";
 import { useWorkspace, type HorizonDays } from "../lib/workspace";
 import { ContextBar } from "./copilot/ContextBar";
@@ -127,6 +128,7 @@ function CopilotDrawerInner() {
     sessions,
     sessionsLoading,
     activeSessionId,
+    messages,
     isStreaming,
     isOwner,
     isStaff,
@@ -278,7 +280,7 @@ function CopilotDrawerInner() {
       setDraftBudgetVnd(Math.round(cta.budget_vnd));
       notify.success(
         "Đã đưa mức vốn vào bản nháp đơn nhập",
-        "Bạn có thể rà soát lại số lượng trước khi chốt đơn hoặc tạo phiếu tạm KiotViet.",
+        "Chưa đặt hàng. Bạn vẫn có thể kiểm tra và chỉnh sửa số lượng trước khi xác nhận.",
         { dedupeKey: "copilot-draft-handoff" }
       );
       if (window.innerWidth < 1024) {
@@ -297,6 +299,10 @@ function CopilotDrawerInner() {
   };
 
   const posConfig = posConfigQuery.data;
+  const freshness = computeDataFreshness(store);
+  const dataSourceLabel = store?.is_demo_mode
+    ? "Cửa hàng mẫu"
+    : freshness.sourceLabel || "Dữ liệu cửa hàng";
   const branchName =
     posConfig?.branch_name ||
     store?.pos_sync_summary?.branch_name ||
@@ -304,6 +310,29 @@ function CopilotDrawerInner() {
   const lastSyncedAt = posConfig?.last_synced_at || store?.pos_sync_summary?.last_synced_at;
   const lastSyncFooter = formatFooterTimestamp(lastSyncedAt);
   const diag = posConfig?.last_sync_diagnostics;
+  const quickProductChips = selectedProduct
+    ? selectedProduct.status === "overstock"
+      ? [
+          {
+            label: "Tại sao mặt hàng này bán chậm?",
+            question: `Tại sao ${selectedProduct.productName} đang bán chậm và tồn nhiều?`,
+          },
+          {
+            label: "Giảm giá bao nhiêu thì không bị lỗ?",
+            question: `Nếu xả hàng ${selectedProduct.productName} thì giảm giá tối đa bao nhiêu để không bị lỗ?`,
+          },
+        ]
+      : [
+          {
+            label: "Tại sao cần nhập mặt hàng này?",
+            question: `Tại sao cần nhập thêm ${selectedProduct.productName}?`,
+          },
+          {
+            label: "Nên nhập bao nhiêu cho kỳ tới?",
+            question: `Với ${selectedProduct.productName}, tôi nên nhập bao nhiêu để đủ bán trong ${horizonDays} ngày tới?`,
+          },
+        ]
+    : [];
 
   const desktopWidthClass = copilotExpanded
     ? "lg:w-[540px] xl:w-[600px]"
@@ -323,10 +352,10 @@ function CopilotDrawerInner() {
           </span>
           <div className="min-w-0">
             <h2 className="text-[14.5px] font-semibold leading-tight text-[#111C16] truncate">
-              Trợ lý AI
+              Trợ lý RetailPilot
             </h2>
             <p className="text-xs text-[#6E7B73] truncate">
-              {store?.name || "Dữ liệu cửa hàng KiotViet"}
+              {store?.name || "Hỗ trợ dự báo và nhập hàng"}
             </p>
           </div>
         </div>
@@ -512,6 +541,23 @@ function CopilotDrawerInner() {
         onClearSelectedProduct={() => setSelectedProduct(null)}
       />
 
+      {/* Quick Product Context Prompts when Continuing an Existing Chat */}
+      {selectedProduct && messages.length > 0 && !isExpired && (
+        <div className="bg-[#F5FAF7] border-b border-[#DCECE3] px-3.5 py-2 flex flex-wrap items-center gap-1.5 shrink-0">
+          {quickProductChips.map((chip) => (
+            <button
+              key={chip.label}
+              type="button"
+              disabled={isStreaming}
+              onClick={() => void sendQuestion(chip.question, { currentPage })}
+              className="px-2.5 py-1 rounded-full border border-[#C6DFD2] bg-[#FFFFFF] hover:bg-[#EBF4EF] disabled:opacity-50 text-[11.5px] font-medium text-[#0F7B4F] transition-colors cursor-pointer"
+            >
+              {chip.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Scrollable Conversation Area */}
       <div className="flex-1 min-h-0 min-w-0 max-w-full overflow-y-auto overflow-x-hidden px-4 py-4 space-y-5 bg-[#FAFBF9]">
         {isExpired && (
@@ -544,6 +590,8 @@ function CopilotDrawerInner() {
           currentPage={currentPage}
           missingCostCount={diag?.skipped_missing_cost_count ?? 0}
           selectedProduct={selectedProduct}
+          branchName={branchName}
+          dataSourceLabel={dataSourceLabel}
           isExpired={isExpired}
           lastSyncFooter={lastSyncFooter}
           wideLayout={false}
@@ -552,7 +600,7 @@ function CopilotDrawerInner() {
       </div>
 
       {/* Auto-Growing Textarea Composer with @mentions & Streaming Stop */}
-      <div className="border-t border-[#E3E7E4] bg-[#FFFFFF] px-3.5 pt-3 pb-2.5 space-y-1.5 shrink-0">
+      <div className="border-t border-[#E3E7E4] bg-[#FFFFFF] px-3.5 pt-3 pb-2.5 shrink-0">
         <CopilotComposer
           disabled={isExpired}
           isStreaming={isStreaming}
@@ -564,9 +612,6 @@ function CopilotDrawerInner() {
           onSend={(text) => void sendQuestion(text, { currentPage })}
           onStop={stopStreaming}
         />
-        <p className="text-[11px] text-[#6E7B73] text-center">
-          Kết quả dự báo chỉ mang tính hỗ trợ quyết định.
-        </p>
       </div>
     </aside>
   );

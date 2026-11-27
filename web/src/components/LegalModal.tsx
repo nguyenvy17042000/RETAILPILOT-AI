@@ -87,8 +87,9 @@ export function LegalModal({ doc, onClose }: LegalModalProps) {
                 <strong className="font-semibold text-[#111C16]">
                   2. Loại bỏ thông tin cá nhân không cần thiết:
                 </strong>{" "}
-                Khi đồng bộ hóa đơn từ KiotViet, hệ thống tự động bỏ qua các cột thông tin cá nhân khách
-                mua (tên khách, số điện thoại, địa chỉ) trước khi phân tích.
+                Khi đồng bộ KiotViet hoặc tải tệp hóa đơn Excel / CSV, hệ thống tự động bỏ qua các
+                cột thông tin cá nhân khách mua (tên khách, số điện thoại, địa chỉ) trước khi phân
+                tích.
               </p>
               <p>
                 <strong className="font-semibold text-[#111C16]">
@@ -96,7 +97,7 @@ export function LegalModal({ doc, onClose }: LegalModalProps) {
                 </strong>{" "}
                 Trợ lý AI thông minh được bật sẵn để hỗ trợ hỏi đáp tự nhiên, đồng thời chủ tiệm
                 luôn có quyền bật chế độ ẩn giá vốn, chuyển về Chế độ cơ bản và xem nhật ký sử
-                dụng ngay trong mục Tài khoản.
+                dụng ngay trong mục Cài đặt → Trợ lý AI.
               </p>
             </>
           )}

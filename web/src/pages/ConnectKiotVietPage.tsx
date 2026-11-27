@@ -610,7 +610,7 @@ export function ConnectKiotVietPage() {
                 to="/app"
                 className="min-h-[42px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <span>Về trang tổng quan</span>
+                <span>Về Dự báo</span>
                 <ArrowRight className="w-4 h-4" strokeWidth={1.5} aria-hidden="true" />
               </Link>
             </div>

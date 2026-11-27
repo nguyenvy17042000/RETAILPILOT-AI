@@ -299,13 +299,13 @@ describe("Copilot v3 Task 9 — Dual UI Surface (ContextBar, CopilotDrawer & Cop
       </QueryClientProvider>
     );
 
-    // No floating Copilot drawer button or drawer slot anywhere in AppShell
-    expect(screen.queryByRole("button", { name: /Hỏi trợ lý AI/i })).not.toBeInTheDocument();
+    // Floating contextual AI button opens CopilotDrawer, which expands to full-screen /app/assistant
+    const aiTrigger = await screen.findByRole("button", { name: /Hỏi trợ lý AI/i });
     expect(document.querySelector("#copilot-drawer-slot")).toBeNull();
+    await user.click(aiTrigger);
 
-    // Open dedicated CopilotPage (/app/assistant) directly from the header AI button
-    const headerAiLinks = await screen.findAllByRole("link", { name: "Trợ lý AI" });
-    await user.click(headerAiLinks[0]);
+    const drawer = await screen.findByRole("complementary", { name: "Trợ lý AI" });
+    await user.click(within(drawer).getByRole("button", { name: "Mở toàn màn hình" }));
 
     const copilotWorkspace = await screen.findByLabelText(
       /Không gian Trợ lý RetailPilot AI toàn màn hình/i

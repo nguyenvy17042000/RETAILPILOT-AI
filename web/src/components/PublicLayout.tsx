@@ -282,8 +282,8 @@ export function PublicFooter() {
               </span>
             </div>
             <p className="text-sm text-[#526058] leading-relaxed max-w-[360px]">
-              Trợ lý lên đơn nhập hàng và tối ưu vốn lưu động kết nối trực tiếp KiotViet dành cho
-              tiệm tạp hóa, siêu thị mini.
+              Trợ lý dự báo bán hàng và hỗ trợ quyết định nhập hàng theo vốn cho tiệm tạp hóa, siêu
+              thị mini — hỗ trợ KiotViet và tệp Excel / CSV.
             </p>
             {hasCompanyInfo && (
               <div className="pt-1 space-y-1 text-xs text-[#526058] leading-relaxed max-w-[360px]">

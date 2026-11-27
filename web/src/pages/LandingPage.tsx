@@ -4,15 +4,17 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  ClipboardList,
   FileCheck2,
   FileSpreadsheet,
-  Link2,
   Lock,
-  RefreshCw,
+  Package,
   Send,
   ShieldCheck,
+  ShoppingCart,
   SlidersHorizontal,
+  TrendingUp,
+  Upload,
+  Wallet,
 } from "lucide-react";
 import { useContext, useState } from "react";
 import { Link } from "react-router-dom";
@@ -157,75 +159,81 @@ const SAMPLE_PRESETS: SampleBudgetPreset[] = [
   },
 ];
 
-const BENEFITS = [
+const CORE_QUESTIONS = [
   {
-    icon: RefreshCw,
-    title: "Tự động cập nhật dữ liệu từ KiotViet",
+    icon: TrendingUp,
+    title: "Sắp tới tôi bán được bao nhiêu?",
     description:
-      "Hóa đơn, tồn kho và hàng đang về được đồng bộ định kỳ theo chi nhánh. Không cần xuất Excel thủ công mỗi ngày.",
+      "Dự báo nhu cầu và doanh thu 7, 14 hoặc 30 ngày tới dựa trên lịch sử bán hàng thực tế của cửa hàng.",
   },
   {
-    icon: ClipboardList,
-    title: "Nhập hàng vừa với ngân sách",
+    icon: Package,
+    title: "Mặt hàng nào sắp hết hoặc tồn nhiều?",
     description:
-      "Biết hàng nào sắp hết, hàng nào đang tồn nhiều và nên ưu tiên nhập gì với số tiền đang có.",
+      "Cảnh báo sớm những mặt hàng sắp hết hàng bán và chỉ rõ hàng tồn lâu đang đọng vốn để bạn xử lý kịp lúc.",
   },
   {
-    icon: Send,
-    title: "Tạo phiếu nhập tạm trực tiếp trên KiotViet",
+    icon: Wallet,
+    title: "Với số tiền đang có, tôi nên nhập gì?",
     description:
-      "Duyệt đơn nhập đề xuất, tạo phiếu nhập tạm trên KiotViet, xuất tệp Excel nhập hàng hoặc gửi đơn cho nhà cung cấp qua Zalo.",
+      "Chỉ cần nhập số vốn muốn chi, hệ thống gợi ý mặt hàng nên ưu tiên nhập và số lượng phù hợp nhất.",
+  },
+  {
+    icon: ShoppingCart,
+    title: "Tôi cần đặt hàng như thế nào?",
+    description:
+      "Chốt đơn nhập ngay trên điện thoại hoặc máy tính, xuất Excel/PDF, gửi Zalo cho nhà cung cấp hoặc tạo phiếu tạm KiotViet.",
   },
 ];
 
 const STEPS = [
   {
     step: "01",
-    icon: Link2,
-    title: "Kết nối cửa hàng KiotViet",
+    icon: Upload,
+    title: "Thêm dữ liệu cửa hàng",
     detail:
-      "Kết nối một lần, chọn chi nhánh và để hệ thống tự động đồng bộ dữ liệu bán hàng định kỳ.",
+      "Kết nối tự động KiotViet trong 2 phút, hoặc tải tệp Excel / CSV xuất từ Sapo, MISA eShop, Sổ Bán Hàng, iPOS hay bảng tính của bạn.",
   },
   {
     step: "02",
     icon: SlidersHorizontal,
-    title: "Xem gợi ý theo số vốn",
+    title: "Xem dự báo & chọn mức vốn",
     detail:
-      "Chọn ngân sách, xem hàng cần nhập và điều chỉnh số lượng trước khi chốt đơn.",
+      "Xem doanh thu dự kiến, mặt hàng sắp hết và danh sách gợi ý nhập hàng vừa đúng số tiền bạn dự định chi.",
   },
   {
     step: "03",
-    icon: FileSpreadsheet,
-    title: "Tạo phiếu nhập tạm",
+    icon: Send,
+    title: "Chốt đơn & gửi nhà cung cấp",
     detail:
-      "Đẩy phiếu tạm sang KiotViet, xuất Excel nhập hàng hoặc gửi Zalo cho nhà cung cấp. Việc hoàn tất nhập kho vẫn do bạn xác nhận trên KiotViet.",
+      "Chỉnh sửa số lượng theo ý muốn, xuất tệp Excel / PDF, sao chép gửi Zalo cho nhà cung cấp hoặc đẩy phiếu nhập tạm sang KiotViet.",
   },
 ];
 
 const DATA_TRUST_POINTS = [
   {
     icon: FileCheck2,
-    title: "Chỉ lấy dữ liệu cần thiết để phân tích",
+    title: "Chỉ dùng dữ liệu cần thiết để dự báo",
     detail:
-      "Đồng bộ mã hàng, hóa đơn bán, tồn kho và nhà cung cấp của chi nhánh bạn chọn để tính toán nhập hàng — không thu thập danh bạ khách mua lẻ.",
+      "Hệ thống chỉ xử lý mã hàng, hóa đơn bán, tồn kho và giá nhập để tính toán nhu cầu — tự động bỏ qua thông tin cá nhân của khách mua lẻ.",
   },
   {
     icon: Lock,
     title: "Tách riêng dữ liệu từng cửa hàng",
     detail:
-      "Khóa kết nối KiotViet được mã hóa khi lưu trữ; dữ liệu bán hàng và lịch sử đơn của mỗi cửa hàng được quản lý tách biệt.",
+      "Dữ liệu bán hàng, tệp Excel tải lên và khóa kết nối của mỗi cửa hàng được lưu tách biệt và mã hóa an toàn.",
   },
   {
     icon: ShieldCheck,
     title: "Bạn toàn quyền kiểm soát Trợ lý AI",
     detail:
-      "Chủ tiệm có thể bật chế độ Ẩn giá vốn, chuyển về Chế độ cơ bản hoặc xem lại toàn bộ nhật ký sử dụng bất cứ lúc nào trong Tài khoản.",
+      "Chủ tiệm có thể bật chế độ Ẩn giá vốn, tắt/mở tính năng AI hoặc xem lại nhật ký sử dụng bất cứ lúc nào trong phần Cài đặt.",
   },
   {
-    icon: SlidersHorizontal,
-    title: "Chủ tiệm luôn là người chốt cuối cùng",
+    icon: FileSpreadsheet,
+    title: "Chủ tiệm luôn là người chốt đơn cuối cùng",
     detail:
-      "Hệ thống chỉ tạo phiếu nhập tạm trên KiotViet sau khi bạn xác nhận trong hộp thoại kiểm tra — không tự hoàn tất nhập kho.",
+      "Mọi gợi ý nhập hàng đều ở trạng thái bản nháp để bạn kiểm tra và điều chỉnh — hệ thống không tự đặt hàng hay tự nhập kho.",
   },
 ];
 
@@ -302,16 +310,16 @@ export function LandingPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             <div className="lg:col-span-6 space-y-5 sm:space-y-6">
               <p className="text-xs sm:text-[13px] font-semibold uppercase tracking-[0.04em] text-[#E4F3EB]">
-                Dành cho cửa hàng đang dùng KiotViet
+                Trợ lý dự báo bán hàng &amp; quyết định nhập hàng
               </p>
 
               <h1 className="text-[28px] sm:text-[38px] font-semibold tracking-[-0.02em] leading-[1.16] text-[#FFFFFF]">
-                Biết cần nhập hàng gì, nhập bao nhiêu — vừa đúng số vốn bạn có.
+                Biết sắp tới bán được bao nhiêu và nên nhập gì với số vốn bạn có.
               </h1>
 
               <p className="text-[15px] sm:text-base text-[#E4F3EB] leading-relaxed max-w-[520px]">
-                Kết nối cửa hàng KiotViet, xem gợi ý nhập hàng dựa trên doanh số và tồn kho thực tế.
-                Bạn duyệt đơn, RetailPilot AI tạo phiếu nhập tạm trực tiếp trên KiotViet.
+                Dùng được với KiotViet, Sapo, MISA eShop, Sổ Bán Hàng, iPOS hoặc tệp Excel có sẵn.
+                Xem dự báo nhu cầu, phát hiện hàng sắp hết và lập đơn nhập gửi nhà cung cấp trong vài phút.
               </p>
 
               <div className="flex flex-col sm:flex-row gap-3 pt-1">
@@ -337,7 +345,7 @@ export function LandingPage() {
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                  <span>Kết nối KiotViet trong 2 phút</span>
+                  <span>Hỗ trợ KiotViet &amp; tệp Excel / CSV</span>
                 </span>
               </div>
             </div>
@@ -480,24 +488,27 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* 3 Crisp Shop-Owner Benefits */}
+        {/* 4 Core Questions RetailPilot AI Answers */}
         <section className="space-y-6">
-          <div className="max-w-[580px] space-y-1.5">
+          <div className="max-w-[640px] space-y-1.5">
             <h2 className="text-2xl font-semibold tracking-[-0.015em] text-[#111C16]">
-              Giúp chủ tiệm quyết định nhập hàng nhanh và chắc vốn hơn
+              Trả lời gọn 4 câu hỏi quan trọng nhất của chủ cửa hàng
             </h2>
             <p className="text-sm sm:text-base text-[#526058] leading-relaxed">
-              Mọi con số đều trình bày dễ hiểu, xem gọn trên điện thoại ngay tại quầy.
+              Không thay thế phần mềm bán hàng của bạn — RetailPilot AI tập trung giúp bạn dự báo
+              sức bán và quyết định nhập hàng chắc vốn hơn mỗi tuần.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {BENEFITS.map(({ icon: Icon, title, description }) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+            {CORE_QUESTIONS.map(({ icon: Icon, title, description }) => (
               <article
                 key={title}
-                className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] p-6 flex flex-col gap-2.5"
+                className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] p-5 sm:p-6 flex flex-col gap-2.5"
               >
-                <Icon className="w-5 h-5 text-[#0F7B4F] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                <span className="w-9 h-9 rounded-[9px] bg-[#EBF4EF] text-[#0F7B4F] inline-flex items-center justify-center shrink-0">
+                  <Icon className="w-4.5 h-4.5" strokeWidth={1.6} aria-hidden="true" />
+                </span>
                 <h3 className="text-base font-semibold text-[#111C16] leading-snug pt-0.5">
                   {title}
                 </h3>
@@ -514,11 +525,10 @@ export function LandingPage() {
         >
           <div className="space-y-1">
             <h2 className="text-2xl font-semibold tracking-[-0.015em] text-[#111C16]">
-              3 bước để nhập hàng thông minh hơn
+              3 bước để lên đơn nhập hàng chắc vốn hơn
             </h2>
             <p className="text-sm text-[#526058]">
-              Kết nối một lần, duyệt đơn theo vốn có sẵn và tạo phiếu tạm ngay trên máy tính hoặc
-              điện thoại.
+              Bắt đầu bằng dữ liệu từ phần mềm bán hàng hiện có, không cần nhập lại danh mục thủ công.
             </p>
           </div>
 
@@ -598,7 +608,7 @@ export function LandingPage() {
                   <span className="text-xs font-normal text-[#526058]"> / {trialDays} ngày</span>
                 </p>
                 <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
-                  Đầy đủ tính năng cho 1 chi nhánh KiotViet và 100 lượt Trợ lý AI trong {trialDays} ngày.
+                  Đầy đủ tính năng cho 1 cửa hàng (KiotViet hoặc Excel / CSV) và 100 lượt Trợ lý AI trong {trialDays} ngày.
                 </p>
               </div>
               <Link
@@ -619,7 +629,7 @@ export function LandingPage() {
                   <span className="text-xs font-normal text-[#526058]"> / tháng</span>
                 </p>
                 <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
-                  Đồng bộ KiotViet mỗi đêm, tối ưu đơn nhập theo vốn và 1.000 lượt Trợ lý AI mỗi tháng.
+                  Dự báo nhu cầu, gợi ý nhập hàng theo vốn (hỗ trợ KiotViet &amp; Excel / CSV) và 1.000 lượt Trợ lý AI mỗi tháng.
                 </p>
               </div>
               <Link
@@ -647,7 +657,7 @@ export function LandingPage() {
                   <span className="text-xs font-normal text-[#526058]"> / năm</span>
                 </p>
                 <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
-                  Toàn bộ quyền lợi Gói tháng trong 12 tháng kèm hỗ trợ thiết lập kết nối KiotViet ban đầu.
+                  Toàn bộ quyền lợi Gói tháng trong 12 tháng kèm hỗ trợ thiết lập dữ liệu ban đầu cho cửa hàng.
                 </p>
               </div>
               <Link
@@ -667,8 +677,8 @@ export function LandingPage() {
               Bắt đầu lên đơn nhập hàng vừa đúng số vốn bạn có
             </h2>
             <p className="text-sm text-[#526058] leading-relaxed">
-              Dùng thử miễn phí {trialDays} ngày đầy đủ tính năng cho 1 chi nhánh KiotViet. Không cần thẻ
-              thanh toán, không tự động thu phí.
+              Dùng thử miễn phí {trialDays} ngày đầy đủ tính năng cho cửa hàng của bạn. Hỗ trợ kết nối
+              KiotViet hoặc nhập tệp Excel / CSV — không cần thẻ thanh toán.
             </p>
           </div>
 

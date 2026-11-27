@@ -40,6 +40,7 @@ import {
 } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { useCopilot } from "../lib/copilot";
+import { computeDataFreshness } from "../lib/dataFreshness";
 import { useNotify } from "../lib/notifications";
 import { useWorkspace, type HorizonDays, type SelectedProductContext } from "../lib/workspace";
 
@@ -713,7 +714,7 @@ export function CopilotPage() {
             className="w-full h-9 px-2.5 rounded-[8px] hover:bg-[#EAEFEA] text-[13px] font-medium text-[#526058] hover:text-[#111C16] flex items-center gap-2 transition-colors"
           >
             <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
-            <span className="truncate">Về Tổng quan</span>
+            <span className="truncate">Về Dự báo</span>
           </Link>
         </div>
       )}
@@ -916,6 +917,11 @@ export function CopilotPage() {
             missingCostCount={diag?.skipped_missing_cost_count ?? 0}
             selectedProduct={selectedProduct}
             branchName={branchName}
+            dataSourceLabel={
+              store?.is_demo_mode
+                ? "Cửa hàng mẫu"
+                : computeDataFreshness(store).sourceLabel || "Dữ liệu cửa hàng"
+            }
             isExpired={isExpired}
             lastSyncFooter={lastSyncFooter}
             wideLayout={true}

@@ -16,6 +16,7 @@ export type HorizonDays = 7 | 14 | 30;
 export interface SelectedProductContext {
   sku: string;
   productName: string;
+  status?: "low" | "overstock" | "healthy";
 }
 
 export interface DraftPlanHandoff {

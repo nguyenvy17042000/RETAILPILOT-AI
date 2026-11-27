@@ -271,8 +271,8 @@ export function AuthPage({ mode }: AuthPageProps) {
             </h1>
             <p className="text-sm text-[#526058] leading-relaxed">
               {isRegister
-                ? "Dùng thử miễn phí 14 ngày đầy đủ tính năng cho 1 chi nhánh KiotViet."
-                : "Đăng nhập để theo dõi tồn kho KiotViet và lên đơn nhập hàng nhanh."}
+                ? "Dùng thử miễn phí 14 ngày đầy đủ tính năng cho cửa hàng của bạn — hỗ trợ KiotViet và tệp Excel / CSV."
+                : "Đăng nhập để xem dự báo bán hàng và lên đơn nhập hàng theo vốn."}
             </p>
           </div>
 

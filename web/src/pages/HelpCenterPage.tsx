@@ -128,11 +128,34 @@ export function HelpCenterPage() {
     () => [
       {
         id: "kiotviet-api",
-        tabLabel: "Kết nối KiotViet",
-        title: "Kết nối KiotViet & Xử lý lỗi thường gặp",
-        subtitle: "Cách lấy mã kết nối, xử lý lỗi đăng nhập và dùng dữ liệu mẫu",
+        tabLabel: "Dữ liệu cửa hàng",
+        title: "Thêm dữ liệu cửa hàng (KiotViet & Excel / CSV)",
+        subtitle: "Nhập tệp từ Sapo, MISA, Excel, kết nối KiotViet và dùng thử cửa hàng mẫu",
         icon: Link2,
         items: [
+          {
+            id: "excel-csv-upload",
+            question: "Không dùng KiotViet thì nhập dữ liệu từ Sapo, MISA hoặc Excel như thế nào?",
+            searchText:
+              "khong dung kiotviet nhap du lieu excel csv sapo misa eshop so ban hang ipos file mau ghep cot",
+            renderAnswer: () => (
+              <div className="space-y-2">
+                <p>
+                  Vào mục{" "}
+                  <strong className="font-semibold text-[#111C16]">
+                    Cài đặt → Dữ liệu cửa hàng
+                  </strong>{" "}
+                  (hoặc màn hình thêm dữ liệu sau khi đăng nhập), chọn nguồn dữ liệu (Sapo, MISA
+                  eShop, Sổ Bán Hàng, iPOS hoặc Excel / phần mềm khác) rồi tải lên tệp hóa đơn bán
+                  hàng và tệp danh mục tồn kho.
+                </p>
+                <p>
+                  Hệ thống tự nhận diện tên cột phổ biến, hỗ trợ ghép cột thủ công, kiểm tra trước
+                  khi cập nhật và gộp lịch sử bán hàng an toàn mà không ghi trùng hóa đơn cũ.
+                </p>
+              </div>
+            ),
+          },
           {
             id: "kv-credentials",
             question: "Cách lấy Tên gian hàng, Client ID và Mã bảo mật trên KiotViet?",
@@ -240,12 +263,12 @@ export function HelpCenterPage() {
             renderAnswer: () => (
               <p>
                 Sau khi đăng nhập, tại màn hình{" "}
-                <strong className="font-semibold text-[#111C16]">Kết nối KiotViet</strong> hoặc thẻ
-                hướng dẫn trên trang Tổng quan, bấm{" "}
-                <strong className="font-semibold text-[#111C16]">Dùng dữ liệu mẫu</strong>. Hệ thống
-                nạp sẵn dữ liệu cửa hàng tạp hóa trong 7,5 tháng để bạn thử tính đơn nhập hàng, xem
-                tồn kho và hỏi Trợ lý AI ngay. Thời gian dùng thử 14 ngày chỉ bắt đầu tính khi bạn
-                kết nối KiotViet thật hoặc bấm thoát chế độ dữ liệu mẫu.
+                <strong className="font-semibold text-[#111C16]">Chào mừng</strong> hoặc trang{" "}
+                <strong className="font-semibold text-[#111C16]">Dự báo</strong>, bấm{" "}
+                <strong className="font-semibold text-[#111C16]">Dùng thử</strong>. Hệ thống nạp sẵn
+                dữ liệu cửa hàng tạp hóa mẫu trong 7,5 tháng để bạn thử xem dự báo, lập đơn nhập
+                hàng theo vốn và hỏi Trợ lý AI ngay. Thời gian dùng thử 14 ngày chỉ bắt đầu tính khi
+                bạn thêm dữ liệu thật (KiotViet hoặc Excel / CSV) hoặc thoát chế độ mẫu.
               </p>
             ),
           },
@@ -254,33 +277,36 @@ export function HelpCenterPage() {
       {
         id: "orders",
         tabLabel: "Dự báo & Nhập hàng",
-        title: "Dự báo nhu cầu & Lập đơn nhập hàng",
-        subtitle: "Khung ngày dự báo, 3 mức ngân sách, quy cách kiện và đẩy phiếu KiotViet",
+        title: "Dự báo bán hàng & Lập đơn nhập hàng",
+        subtitle: "Khung ngày dự báo, nhập số vốn dự chi, quy cách kiện và xuất đơn nhà cung cấp",
         icon: PackageCheck,
         items: [
           {
             id: "orders-horizon-budgets",
-            question:
-              "Cách chọn khung 7 / 14 / 30 ngày và 3 mức ngân sách (Tiết kiệm / Cân bằng / Mở rộng)?",
+            question: "Cách chọn khung 7 / 14 / 30 ngày và nhập số vốn muốn chi?",
             searchText:
-              "khung 7 14 30 ngay ngan sach tiet kiem can bang mo rong du bao nhu cau",
+              "khung 7 14 30 ngay ngan sach von muon chi so sanh phuong an tiet kiem can bang mo rong du bao nhu cau",
             renderAnswer: () => (
               <div className="space-y-2">
                 <p>
                   Chọn khung ngày theo vòng nhập hàng thực tế của cửa hàng:{" "}
-                  <strong className="font-semibold text-[#111C16]">7 ngày</strong> cho hàng tươi /
-                  quay vòng nhanh, <strong className="font-semibold text-[#111C16]">14 ngày</strong>{" "}
-                  cho hàng tiêu dùng ổn định, và{" "}
+                  <strong className="font-semibold text-[#111C16]">7 ngày</strong> cho hàng quay vòng
+                  nhanh, <strong className="font-semibold text-[#111C16]">14 ngày</strong> cho hàng
+                  tiêu dùng ổn định, và{" "}
                   <strong className="font-semibold text-[#111C16]">30 ngày</strong> cho hàng khô
                   hoặc mặt hàng lấy kiện lớn.
                 </p>
                 <p>
-                  Ở bước nhập ngân sách, hệ thống tính sẵn 3 phương án để bạn so sánh:{" "}
-                  <strong className="font-semibold text-[#111C16]">Tiết kiệm</strong> (chỉ giữ mặt
-                  hàng sắp đứt hàng), <strong className="font-semibold text-[#111C16]">Cân bằng</strong>{" "}
-                  (tối ưu vốn lưu động và lợi nhuận gộp) và{" "}
-                  <strong className="font-semibold text-[#111C16]">Mở rộng</strong> (phủ đủ tồn kho
-                  an toàn cho cả kỳ).
+                  Tại trang <strong className="font-semibold text-[#111C16]">Nhập hàng</strong>, bạn
+                  chỉ cần nhập số tiền dự định chi (hoặc chọn nhanh{" "}
+                  <strong className="font-semibold text-[#111C16]">3 triệu / 5 triệu / 10 triệu</strong>
+                  ) rồi bấm{" "}
+                  <strong className="font-semibold text-[#111C16]">Gợi ý hàng cần nhập</strong>. Nếu
+                  muốn đối chiếu thêm các mức vốn khác nhau, bạn có thể bấm{" "}
+                  <strong className="font-semibold text-[#111C16]">
+                    So sánh với phương án khác
+                  </strong>
+                  .
                 </p>
               </div>
             ),

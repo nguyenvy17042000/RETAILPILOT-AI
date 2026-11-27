@@ -273,8 +273,8 @@ describe("RetailPilot AI — Simplified Information Architecture (P0-P2)", () =>
       </QueryClientProvider>
     );
 
-    // /app/forecast redirects cleanly to merged Tổng quan
-    expect(await screen.findByRole("heading", { name: "Tổng quan cửa hàng" })).toBeInTheDocument();
+    // /app/forecast redirects cleanly to Dự báo bán hàng
+    expect(await screen.findByRole("heading", { name: "Dự báo bán hàng" })).toBeInTheDocument();
     expect(await screen.findByText(/2 mặt hàng · 5\.996\.500đ/i)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Lên đơn nhập ngay/i })).toHaveAttribute(
       "href",
@@ -340,14 +340,14 @@ describe("RetailPilot AI — Simplified Information Architecture (P0-P2)", () =>
       within(drawer).getByText(/Có thể đáp ứng tổng nhu cầu dự báo nếu nhận đủ hàng chờ nhập/i)
     ).toBeInTheDocument();
 
-    // Ask AI about this product hands off directly to /app/assistant with context + prompt
+    // Ask AI about this product opens contextual CopilotDrawer in-place with product attached
     await user.click(within(drawer).getByRole("button", { name: /Hỏi AI về mặt hàng này/i }));
-    const assistant = await screen.findByLabelText(
-      /Không gian Trợ lý RetailPilot AI toàn màn hình/i
-    );
-    expect(within(assistant).getByText("Mì Hảo Hảo tôm chua cay")).toBeInTheDocument();
+    const copilotDrawer = await screen.findByRole("complementary", {
+      name: /Trợ lý AI/i,
+    });
+    expect(within(copilotDrawer).getByText("Mì Hảo Hảo tôm chua cay")).toBeInTheDocument();
     expect(
-      within(assistant).getByDisplayValue(/Phân tích mặt hàng Mì Hảo Hảo tôm chua cay/i)
+      within(copilotDrawer).getByRole("button", { name: /Tại sao cần nhập Mì Hảo Hảo tôm chua cay/i })
     ).toBeInTheDocument();
   });
 

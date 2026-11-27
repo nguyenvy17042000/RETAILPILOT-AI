@@ -7,11 +7,10 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { AppRoutes } from "../App";
 import { AppShell } from "../components/AppShell";
-import type { AuthMeResponse } from "../lib/api";
+import type { AuthMeResponse, ForecastOut } from "../lib/api";
 import { AuthProvider } from "../lib/auth";
 import { NotificationProvider } from "../lib/notifications";
 import { useWorkspace, WorkspaceProvider } from "../lib/workspace";
-import { ForecastPage, type ForecastOut } from "../pages/ForecastPage";
 import { HomePage, type DashboardSummaryOut } from "../pages/HomePage";
 import { InventoryPage, type InventoryOut } from "../pages/InventoryPage";
 
@@ -589,82 +588,7 @@ describe("Task 7: Core Tabs (Home, Inventory, Forecast)", () => {
     assertNoBannedJargon(container.textContent ?? "");
   });
 
-  it("ForecastPage switches horizon, keeps reliability details collapsed by default, and renders zero banned jargon", async () => {
-    const requestedHorizons: string[] = [];
-
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const rawUrl = typeof input === "string" ? input : input.toString();
-      const parsed = new URL(rawUrl, "http://localhost");
-      if (parsed.pathname === "/api/v1/auth/me") {
-        return jsonResponse(MOCK_ME, 200);
-      }
-      if (parsed.pathname === "/api/v1/forecast") {
-        const h = parsed.searchParams.get("horizon_days") ?? "7";
-        requestedHorizons.push(h);
-        const days = h === "14" ? 14 : h === "30" ? 30 : 7;
-        return jsonResponse(makeForecast(days), 200);
-      }
-      return jsonResponse({ detail: "Not found" }, 404);
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
-
-    const { container } = render(
-      <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={["/app/forecast"]}>
-          <AuthProvider>
-            <WorkspaceProvider>
-              <ForecastPage />
-            </WorkspaceProvider>
-          </AuthProvider>
-        </MemoryRouter>
-      </QueryClientProvider>
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("18,6 triệu")).toBeInTheDocument();
-    });
-    expect(screen.getByRole("heading", { name: "Dự báo bán hàng" })).toBeInTheDocument();
-    expect(screen.getByText("Dự báo nhu cầu theo mặt hàng")).toBeInTheDocument();
-    expect(screen.getByText("So sánh nhu cầu bán hàng")).toBeInTheDocument();
-
-    // Method & reliability details MUST be collapsed by default
-    const reliabilityToggle = screen.getByRole("button", {
-      name: /Xem cách hệ thống dự báo/i,
-    });
-    expect(reliabilityToggle).toHaveAttribute("aria-expanded", "false");
-    expect(
-      screen.queryByText("Dự báo theo lịch sử hóa đơn nhiều tháng")
-    ).not.toBeInTheDocument();
-
-    assertNoBannedJargon(container.textContent ?? "");
-
-    // Expand reliability details
-    const user = userEvent.setup();
-    await user.click(reliabilityToggle);
-    expect(reliabilityToggle).toHaveAttribute("aria-expanded", "true");
-    expect(
-      screen.getByText("Dự báo theo lịch sử hóa đơn nhiều tháng")
-    ).toBeInTheDocument();
-    expect(screen.getAllByText(/6 tháng hóa đơn đầy đủ/i).length).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.getByText(/ước lượng sức bán 7 ngày tới/i)
-    ).toBeInTheDocument();
-
-    // Switch horizon to 30 days
-    await user.click(screen.getByRole("button", { name: "30 ngày" }));
-    await waitFor(() => {
-      expect(screen.getByText("74,4 triệu")).toBeInTheDocument();
-    });
-    expect(requestedHorizons).toEqual(expect.arrayContaining(["7", "30"]));
-
-    assertNoBannedJargon(container.textContent ?? "");
-  });
-
-  it("AppRoutes wires HomePage, InventoryPage (/app/products), and dedicated /app/assistant route", async () => {
+  it("AppRoutes wires Dự báo (HomePage), Hàng hóa (/app/products), and contextual CopilotDrawer", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const rawUrl = typeof input === "string" ? input : input.toString();
       const parsed = new URL(rawUrl, "http://localhost");
@@ -709,24 +633,20 @@ describe("Task 7: Core Tabs (Home, Inventory, Forecast)", () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: "Tổng quan cửa hàng" })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: "Dự báo bán hàng" })).toBeInTheDocument();
     });
 
-    // Dedicated /app/assistant route replaces floating AI Copilot FAB button
-    expect(screen.queryByRole("button", { name: /Hỏi trợ lý AI/i })).not.toBeInTheDocument();
+    // Global floating contextual AI trigger replaces separate nav tab
+    expect(screen.getByRole("button", { name: /Hỏi trợ lý AI/i })).toBeInTheDocument();
 
     const user = userEvent.setup();
     const desktopNav = screen.getByRole("navigation", { name: "Điều hướng chính" });
-    expect(screen.getAllByRole("link", { name: "Trợ lý AI" })[0]).toHaveAttribute(
-      "href",
-      "/app/assistant"
-    );
 
     await user.click(within(desktopNav).getByRole("link", { name: "Hàng hóa" }));
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: "Hàng hóa" })).toBeInTheDocument();
     });
-    expect(screen.queryByRole("button", { name: /Hỏi trợ lý AI/i })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Hỏi trợ lý AI/i })).toBeInTheDocument();
   });
 
   it("Shows clean production upload empty state when store has no active_upload_id", async () => {

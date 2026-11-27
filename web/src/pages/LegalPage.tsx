@@ -122,14 +122,14 @@ export function LegalPage({ kind }: LegalPageProps) {
           badge: "Tài liệu pháp lý",
           title: "Điều khoản sử dụng dịch vụ RetailPilot AI",
           subtitle:
-            "Quy định về quyền dùng thử 14 ngày không thẻ, phạm vi hỗ trợ ra quyết định nhập hàng, quyền sở hữu dữ liệu và tích hợp KiotViet.",
+            "Quy định về quyền dùng thử 14 ngày không thẻ, phạm vi hỗ trợ dự báo bán hàng & quyết định nhập hàng, quyền sở hữu dữ liệu và nguồn dữ liệu cửa hàng.",
         }
       : kind === "privacy"
         ? {
             badge: "Bảo mật & Quyền riêng tư",
             title: "Chính sách bảo mật & Quyền riêng tư",
             subtitle:
-              "Cam kết thu thập tối thiểu dữ liệu, tách biệt hoàn toàn dữ liệu giữa từng cửa hàng, mã hóa thông tin KiotViet và minh bạch xử lý Trợ lý AI.",
+              "Cam kết thu thập tối thiểu dữ liệu, tách biệt hoàn toàn dữ liệu giữa từng cửa hàng, bảo mật dữ liệu nhập và minh bạch xử lý Trợ lý AI.",
           }
         : {
             badge: "Chính sách thương mại",
@@ -199,35 +199,35 @@ export function LegalPage({ kind }: LegalPageProps) {
                   1. Giới thiệu &amp; phạm vi dịch vụ
                 </h2>
                 <p>
-                  RetailPilot AI là nền tảng phần mềm hỗ trợ phân tích tồn kho, dự báo nhu cầu bán
-                  hàng và tối ưu đề xuất đơn nhập hàng theo ngân sách dành cho cửa hàng bán lẻ (tiệm
-                  tạp hóa, siêu thị mini, cửa hàng tiện lợi), kết nối đồng bộ dữ liệu với phần mềm
-                  quản lý bán hàng KiotViet.
+                  RetailPilot AI là trợ lý dự báo bán hàng và hỗ trợ quyết định nhập hàng theo vốn
+                  dành cho cửa hàng bán lẻ (tiệm tạp hóa, siêu thị mini, cửa hàng tiện lợi), hỗ trợ
+                  kết nối tự động KiotViet hoặc nhập tệp Excel / CSV từ các phần mềm bán hàng như
+                  Sapo, MISA eShop, Sổ Bán Hàng, iPOS hay bảng tính của cửa hàng.
                 </p>
                 <p>
                   Khi đăng ký tài khoản hoặc sử dụng dịch vụ, bạn xác nhận mình là chủ cửa hàng hoặc
-                  người được ủy quyền hợp pháp của gian hàng kết nối.
+                  người được ủy quyền hợp pháp của cửa hàng sử dụng dịch vụ.
                 </p>
               </section>
 
               <section id="terms-trial" className="scroll-mt-20 space-y-2">
                 <h2 className="text-base sm:text-lg font-semibold text-[#111C16]">
-                  2. Dùng thử 14 ngày không thẻ &amp; nguyên tắc chống lạm dụng mỗi gian hàng/email
+                  2. Dùng thử 14 ngày không thẻ &amp; nguyên tắc chống lạm dụng mỗi cửa hàng/email
                 </h2>
                 <p>
                   Mỗi cửa hàng mới được trải nghiệm đầy đủ tính năng cốt lõi trong{" "}
                   <strong className="font-semibold text-[#111C16] tnum">14 ngày</strong> miễn phí mà
                   không cần nhập thông tin thẻ thanh toán và không tự động gia hạn thu phí khi hết
-                  hạn. Nếu bạn bật <strong className="font-semibold text-[#111C16]">Chế độ dữ liệu mẫu 7,5 tháng</strong>{" "}
-                  để tham khảo giao diện trước khi kết nối dữ liệu thực, thời hạn dùng thử 14 ngày
-                  chưa bắt đầu tính cho tới khi bạn kết nối gian hàng KiotViet thật hoặc thoát chế
-                  độ mẫu.
+                  hạn. Nếu bạn bật <strong className="font-semibold text-[#111C16]">Chế độ cửa hàng mẫu</strong>{" "}
+                  để tham khảo giao diện trước khi thêm dữ liệu thực, thời hạn dùng thử 14 ngày chưa
+                  bắt đầu tính cho tới khi bạn thêm dữ liệu cửa hàng thật (kết nối KiotViet hoặc tải
+                  tệp Excel / CSV) hoặc thoát chế độ mẫu.
                 </p>
                 <p>
-                  Để bảo đảm công bằng tài nguyên hệ thống, mỗi địa chỉ email và mỗi mã gian hàng
-                  KiotViet chỉ được áp dụng 01 kỳ dùng thử miễn phí. RetailPilot AI có quyền từ chối
-                  hoặc chấm dứt quyền dùng thử đối với các trường hợp đăng ký trùng lặp nhiều tài
-                  khoản cho cùng một gian hàng nhằm kéo dài thời gian miễn phí.
+                  Để bảo đảm công bằng tài nguyên hệ thống, mỗi địa chỉ email và mỗi cửa hàng chỉ
+                  được áp dụng 01 kỳ dùng thử miễn phí. RetailPilot AI có quyền từ chối hoặc chấm
+                  dứt quyền dùng thử đối với các trường hợp đăng ký trùng lặp nhiều tài khoản cho
+                  cùng một cửa hàng nhằm kéo dài thời gian miễn phí.
                 </p>
               </section>
 
@@ -237,14 +237,14 @@ export function LegalPage({ kind }: LegalPageProps) {
                 </h2>
                 <p>
                   Các con số dự báo nhu cầu (7 / 14 / 30 ngày), cảnh báo tồn kho và gợi ý số lượng
-                  nhập theo mức vốn (Tiết kiệm / Cân bằng / Mở rộng) được tính toán dựa trên dữ liệu
-                  lịch sử và cấu hình cửa hàng do bạn cung cấp.
+                  nhập theo số vốn bạn chọn được tính toán dựa trên dữ liệu lịch sử và cấu hình cửa
+                  hàng do bạn cung cấp.
                 </p>
                 <p>
                   RetailPilot AI đóng vai trò công cụ hỗ trợ ra quyết định; chủ cửa hàng luôn là người
                   rà soát, điều chỉnh số lượng, kiểm tra lại giá nhập, hạn sử dụng, điều kiện nhà
-                  cung cấp và chịu trách nhiệm phê duyệt cuối cùng trước khi xuất tệp đặt hàng hoặc
-                  đẩy phiếu tạm lên KiotViet.
+                  cung cấp và chịu trách nhiệm phê duyệt cuối cùng trước khi xuất tệp đặt hàng, gửi
+                  Zalo nhà cung cấp hoặc đẩy phiếu tạm lên KiotViet.
                 </p>
               </section>
 
@@ -263,18 +263,19 @@ export function LegalPage({ kind }: LegalPageProps) {
 
               <section id="terms-kiotviet" className="scroll-mt-20 space-y-2">
                 <h2 className="text-base sm:text-lg font-semibold text-[#111C16]">
-                  5. Tích hợp KiotViet &amp; giới hạn gián đoạn bên thứ ba
+                  5. Nguồn dữ liệu cửa hàng &amp; tích hợp phần mềm bán hàng bên thứ ba
                 </h2>
                 <p>
-                  RetailPilot AI kết nối trực tiếp với gian hàng KiotViet thông qua quyền truy cập
-                  do chính cửa hàng cấp. Quá trình đồng bộ hoặc đẩy phiếu tạm có thể tạm thời gián
-                  đoạn hoặc chậm trễ khi hệ thống KiotViet bảo trì, thay đổi giới hạn lưu lượng,
-                  hoặc khi chủ cửa hàng thay đổi/thu hồi Client ID và Mã bảo mật.
+                  Bạn có thể đưa dữ liệu vào RetailPilot AI bằng cách tải tệp Excel / CSV định kỳ
+                  hoặc kết nối trực tiếp với gian hàng KiotViet thông qua quyền truy cập do chính
+                  cửa hàng cấp. Với kết nối KiotViet, quá trình đồng bộ hoặc đẩy phiếu tạm có thể
+                  tạm thời gián đoạn khi hệ thống KiotViet bảo trì, thay đổi giới hạn lưu lượng,
+                  hoặc khi chủ cửa hàng thay đổi/thu hồi thông tin kết nối.
                 </p>
                 <p>
-                  RetailPilot AI nỗ lực tự động thử lại và hiển thị cảnh báo chẩn đoán đồng bộ minh
-                  bạch, nhưng không chịu trách nhiệm đối với sự cố gián đoạn từ hệ thống bên thứ ba
-                  hoặc sai lệch do dữ liệu gốc trên KiotViet chưa được cập nhật.
+                  RetailPilot AI nỗ lực kiểm tra chất lượng dữ liệu đầu vào và cảnh báo minh bạch,
+                  nhưng không chịu trách nhiệm đối với sự cố gián đoạn từ hệ thống bên thứ ba hoặc
+                  sai lệch do dữ liệu gốc chưa được cập nhật đầy đủ.
                 </p>
               </section>
 
@@ -294,7 +295,10 @@ export function LegalPage({ kind }: LegalPageProps) {
                 <p>
                   Bạn có quyền ngừng sử dụng, quản lý thu hồi phiên đăng nhập hoặc tự thực hiện xóa
                   vĩnh viễn tài khoản và toàn bộ dữ liệu cửa hàng bất kỳ lúc nào tại mục{" "}
-                  <strong className="font-semibold text-[#111C16]">Cài đặt → Xóa tài khoản</strong>.
+                  <strong className="font-semibold text-[#111C16]">
+                    Cài đặt → Tài khoản &amp; bảo mật
+                  </strong>
+                  .
                 </p>
               </section>
 
@@ -331,7 +335,7 @@ export function LegalPage({ kind }: LegalPageProps) {
                   bán theo hóa đơn.
                 </p>
                 <p>
-                  Khi nhập dữ liệu bán hàng hoặc đồng bộ hóa đơn từ KiotViet, hệ thống{" "}
+                  Khi bạn tải tệp Excel / CSV hoặc đồng bộ hóa đơn từ KiotViet, hệ thống{" "}
                   <strong className="font-semibold text-[#111C16]">
                     tự động loại bỏ thông tin cá nhân của khách mua lẻ
                   </strong>{" "}
@@ -345,8 +349,8 @@ export function LegalPage({ kind }: LegalPageProps) {
                   2. Tách biệt hoàn toàn dữ liệu giữa từng cửa hàng
                 </h2>
                 <p>
-                  Mỗi cửa hàng có một kho dữ liệu tách biệt hoàn toàn. Mọi số liệu trang Tổng quan,
-                  tồn kho, dự báo, đơn nhập hàng, quy tắc ghi nhớ và hội thoại Trợ lý AI đều được
+                  Mỗi cửa hàng có một kho dữ liệu tách biệt hoàn toàn. Mọi số liệu trang Dự báo,
+                  hàng hóa, tồn kho, đơn nhập hàng, quy tắc ghi nhớ và hội thoại Trợ lý AI đều được
                   lưu riêng cho từng cửa hàng, bảo đảm không bao giờ rò rỉ hoặc trộn lẫn giữa các
                   cửa hàng.
                 </p>
@@ -354,10 +358,10 @@ export function LegalPage({ kind }: LegalPageProps) {
 
               <section id="privacy-kiotviet-encryption" className="scroll-mt-20 space-y-2">
                 <h2 className="text-base sm:text-lg font-semibold text-[#111C16]">
-                  3. Mã hóa thông tin kết nối KiotViet — bảo vệ Mã bảo mật
+                  3. Mã hóa thông tin kết nối — bảo vệ Mã bảo mật
                 </h2>
                 <p>
-                  Thông tin kết nối KiotViet (đặc biệt là{" "}
+                  Nếu bạn sử dụng kết nối KiotViet, thông tin kết nối (đặc biệt là{" "}
                   <strong className="font-semibold text-[#111C16]">Mã bảo mật</strong>) được mã hóa
                   trước khi lưu trữ trong hệ thống. Sau khi lưu, Mã bảo mật được ẩn hoàn toàn và
                   không bao giờ hiển thị lại trên màn hình.
@@ -383,9 +387,9 @@ export function LegalPage({ kind }: LegalPageProps) {
                     </strong>{" "}
                     Tại{" "}
                     <strong className="font-semibold text-[#111C16]">
-                      Cài đặt → Trợ lý AI &amp; bảo mật
+                      Cài đặt → Trợ lý AI
                     </strong>{" "}
-                    (hoặc ngay trên thanh công cụ Trợ lý AI), bạn có thể bật{" "}
+                    (hoặc ngay trong bảng Trợ lý AI), bạn có thể bật{" "}
                     <strong className="font-semibold text-[#111C16]">Ẩn giá vốn</strong> để hệ
                     thống tự động che giá nhập, lợi nhuận gộp và các con số tiền nhạy cảm khi trò
                     chuyện với Trợ lý AI.
@@ -418,8 +422,10 @@ export function LegalPage({ kind }: LegalPageProps) {
                   Dữ liệu cửa hàng được lưu trữ và sao lưu an toàn trong thời gian tài khoản còn hoạt
                   động (hoặc giữ ở chế độ chỉ xem lịch sử đơn sau khi hết hạn gói). Chủ cửa hàng có
                   toàn quyền tự phục vụ xóa tài khoản và toàn bộ dữ liệu cửa hàng vĩnh viễn tại{" "}
-                  <strong className="font-semibold text-[#111C16]">Cài đặt → Xóa tài khoản</strong>;
-                  dữ liệu sẽ bị xóa khỏi hệ thống vận hành (ngoại trừ chứng từ thanh toán bắt buộc
+                  <strong className="font-semibold text-[#111C16]">
+                    Cài đặt → Tài khoản &amp; bảo mật
+                  </strong>
+                  ; dữ liệu sẽ bị xóa khỏi hệ thống vận hành (ngoại trừ chứng từ thanh toán bắt buộc
                   lưu đối soát kế toán theo quy định nếu có giao dịch trả phí).
                 </p>
               </section>
@@ -433,7 +439,7 @@ export function LegalPage({ kind }: LegalPageProps) {
                   để ngăn truy cập trái phép và không theo dõi quảng cáo bên thứ ba. Bạn có thể kiểm
                   tra và đăng xuất từng thiết bị đang dùng trong mục{" "}
                   <strong className="font-semibold text-[#111C16]">
-                    Cài đặt → Thiết bị đăng nhập
+                    Cài đặt → Tài khoản &amp; bảo mật
                   </strong>
                   . Mọi báo cáo về an toàn thông tin vui lòng gửi tới{" "}
                   <a
@@ -469,7 +475,7 @@ export function LegalPage({ kind }: LegalPageProps) {
                 <p>
                   Khi bạn chọn Gói tháng hoặc Gói năm tại{" "}
                   <strong className="font-semibold text-[#111C16]">
-                    Cài đặt → Gói cước &amp; thanh toán
+                    Cài đặt → Gói dịch vụ
                   </strong>{" "}
                   (hoặc màn hình thanh toán), hệ thống tạo một mã đơn thanh toán riêng kèm mã
                   VietQR, số tiền chính xác và nội dung chuyển khoản định danh dạng{" "}
@@ -522,7 +528,7 @@ export function LegalPage({ kind }: LegalPageProps) {
                   <li>
                     Đăng nhập và vào{" "}
                     <strong className="font-semibold text-[#111C16]">
-                      Cài đặt → Gói cước &amp; thanh toán → Lịch sử thanh toán
+                      Cài đặt → Gói dịch vụ → Lịch sử thanh toán
                     </strong>
                     .
                   </li>
@@ -565,7 +571,7 @@ export function LegalPage({ kind }: LegalPageProps) {
                     chuyển sau khi đơn VietQR hết hạn, vui lòng lưu lại biên lai giao dịch và
                     gửi phiếu hỗ trợ tại{" "}
                     <strong className="font-semibold text-[#111C16]">
-                      Cài đặt → Yêu cầu hỗ trợ
+                      Cài đặt → Trợ giúp
                     </strong>{" "}
                     hoặc email{" "}
                     <a

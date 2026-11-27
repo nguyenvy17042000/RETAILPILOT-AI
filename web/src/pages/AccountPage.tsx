@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowRight,
+  Bell,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -9,6 +10,7 @@ import {
   Clock,
   CreditCard,
   Download,
+  LifeBuoy,
   Link2,
   Loader2,
   Lock,
@@ -67,7 +69,14 @@ import { useWorkspace, type HorizonDays } from "../lib/workspace";
 
 export type { DatasetUploadOut };
 
-type AccountSection = "account" | "store" | "kiotviet" | "ai" | "billing";
+type AccountSection =
+  | "account"
+  | "store"
+  | "notifications"
+  | "kiotviet"
+  | "ai"
+  | "billing"
+  | "support";
 
 const BUSINESS_TYPE_OPTIONS: readonly { value: string; label: string }[] = [
   { value: "grocery", label: "Tạp hóa tổng hợp" },
@@ -103,14 +112,20 @@ function parseSectionParam(raw: string | null): AccountSection | "redirect_order
   ) {
     return "account";
   }
-  if (value === "store" || value === "digest") {
+  if (value === "store") {
     return "store";
+  }
+  if (value === "notifications" || value === "digest") {
+    return "notifications";
   }
   if (value === "ai" || value === "settings") {
     return "ai";
   }
-  if (value === "billing" || value === "support") {
+  if (value === "billing") {
     return "billing";
+  }
+  if (value === "support" || value === "help") {
+    return "support";
   }
   // Default and legacy ?section=data / ?section=kiotviet / ?section=quality
   return "kiotviet";
@@ -351,9 +366,14 @@ export function AccountPage() {
   const [dangerOpen, setDangerOpen] = useState(
     () => rawSectionParam === "danger" || rawSectionParam === "account-delete"
   );
+  const [advancedStoreOpen, setAdvancedStoreOpen] = useState(false);
+  const [advancedDataOpen, setAdvancedDataOpen] = useState(() => rawSectionParam === "quality");
   useEffect(() => {
     if (rawSectionParam === "danger" || rawSectionParam === "account-delete") {
       setDangerOpen(true);
+    }
+    if (rawSectionParam === "quality") {
+      setAdvancedDataOpen(true);
     }
   }, [rawSectionParam]);
 
@@ -785,19 +805,21 @@ export function AccountPage() {
       items: [
         {
           id: "kiotviet",
-          label: "Nguồn dữ liệu",
+          label: "Dữ liệu cửa hàng",
           icon: Link2,
           badge: missingCostCount > 0 ? missingCostCount : undefined,
         },
-        { id: "store", label: "Cửa hàng & bản tin", icon: Store },
+        { id: "store", label: "Cửa hàng", icon: Store },
+        { id: "notifications", label: "Thông báo", icon: Bell },
         { id: "ai", label: "Trợ lý AI", icon: Sparkles },
       ],
     },
     {
-      groupLabel: "TÀI KHOẢN & GÓI CƯỚC",
+      groupLabel: "TÀI KHOẢN & HỖ TRỢ",
       items: [
         { id: "account", label: "Tài khoản & bảo mật", icon: User },
-        { id: "billing", label: "Gói cước & hỗ trợ", icon: CreditCard },
+        { id: "billing", label: "Gói dịch vụ", icon: CreditCard },
+        { id: "support", label: "Trợ giúp", icon: LifeBuoy },
       ],
     },
   ];
@@ -812,7 +834,7 @@ export function AccountPage() {
           Cài đặt
         </h1>
         <p className="text-sm text-[#526058]">
-          Quản lý nguồn dữ liệu, kết nối KiotViet, thông tin cửa hàng, Trợ lý AI, bảo mật tài khoản và gói dịch vụ
+          Dữ liệu cửa hàng, thông tin nhập hàng, thông báo, Trợ lý AI và gói dịch vụ
         </p>
       </header>
 
@@ -1086,9 +1108,7 @@ export function AccountPage() {
                     </span>
                   </div>
                   <p className="text-xs text-[#526058] leading-relaxed">
-                    Dùng làm ngân sách hiển thị trên Trang chủ và mức vốn ban đầu khi mở từ Trang
-                    chủ. Trang Nhập hàng vẫn tính riêng các mức Tiết kiệm, Cân bằng và Mở rộng theo
-                    nhu cầu dự báo.
+                    Dùng làm số tiền vốn gợi ý mặc định trên màn hình Dự báo và Nhập hàng.
                   </p>
                 </div>
 
@@ -1153,56 +1173,79 @@ export function AccountPage() {
               </form>
 
               <section
-                aria-label="Mức dự phòng sức bán mặc định"
-                className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] p-5 sm:p-6 space-y-3"
+                aria-label="Tùy chọn nâng cao"
+                className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
               >
-                <div className="space-y-0.5">
-                  <h2 className="text-base font-semibold text-[#111C16]">
-                    Mức dự phòng sức bán mặc định
-                  </h2>
-                  <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
-                    Dùng làm mức mặc định khi tính lượng hàng dự phòng trên trang Nhập hàng.
-                  </p>
-                </div>
-
-                <div
-                  role="group"
-                  aria-label="Chọn mức dự phòng sức bán mặc định"
-                  className="grid grid-cols-1 sm:grid-cols-3 gap-2.5"
+                <button
+                  type="button"
+                  aria-expanded={advancedStoreOpen}
+                  onClick={() => setAdvancedStoreOpen((prev) => !prev)}
+                  className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#FAFBF9] transition-colors cursor-pointer"
                 >
-                  {RISK_LEVEL_OPTIONS.map((opt) => {
-                    const active = riskLevelInput === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => {
-                          setRiskLevelInput(opt.value);
-                          setStoredRiskLevel(store?.id, opt.value);
-                          void queryClient.invalidateQueries({ queryKey: ["orders-optimize"] });
-                          notify.success(`Đã đặt mức dự phòng mặc định: ${opt.label}`);
-                        }}
-                        className={`min-h-[48px] px-3.5 py-2.5 rounded-[10px] border text-left transition-colors cursor-pointer flex flex-col gap-0.5 ${
-                          active
-                            ? "border-[#0F7B4F] bg-[#EBF4EF] ring-1 ring-[#0F7B4F]/20"
-                            : "border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6]"
-                        }`}
-                      >
-                        <span
-                          className={`text-sm font-semibold ${
-                            active ? "text-[#0F7B4F]" : "text-[#111C16]"
-                          }`}
-                        >
-                          {opt.label}
-                        </span>
-                        <span className="text-xs text-[#526058]">{opt.hint}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+                  <div className="space-y-0.5 min-w-0">
+                    <h2 className="text-sm sm:text-base font-semibold text-[#111C16]">
+                      Tùy chọn nâng cao (Mức dự phòng sức bán)
+                    </h2>
+                    <p className="text-xs text-[#526058]">
+                      Điều chỉnh độ an toàn tồn kho khi tính gợi ý nhập hàng. Mặc định hệ thống để mức Cân bằng.
+                    </p>
+                  </div>
+                  {advancedStoreOpen ? (
+                    <ChevronUp className="w-4 h-4 text-[#526058] shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-[#526058] shrink-0" aria-hidden="true" />
+                  )}
+                </button>
 
+                {advancedStoreOpen && (
+                  <div className="px-5 sm:px-6 pb-5 pt-1 border-t border-[#EEF1EF] space-y-3">
+                    <div
+                      role="group"
+                      aria-label="Chọn mức dự phòng sức bán mặc định"
+                      className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-3"
+                    >
+                      {RISK_LEVEL_OPTIONS.map((opt) => {
+                        const active = riskLevelInput === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => {
+                              setRiskLevelInput(opt.value);
+                              setStoredRiskLevel(store?.id, opt.value);
+                              void queryClient.invalidateQueries({ queryKey: ["orders-optimize"] });
+                              notify.success(`Đã đặt mức dự phòng mặc định: ${opt.label}`);
+                            }}
+                            className={`min-h-[48px] px-3.5 py-2.5 rounded-[10px] border text-left transition-colors cursor-pointer flex flex-col gap-0.5 ${
+                              active
+                                ? "border-[#0F7B4F] bg-[#EBF4EF] ring-1 ring-[#0F7B4F]/20"
+                                : "border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6]"
+                            }`}
+                          >
+                            <span
+                              className={`text-sm font-semibold ${
+                                active ? "text-[#0F7B4F]" : "text-[#111C16]"
+                              }`}
+                            >
+                              {opt.label}
+                            </span>
+                            <span className="text-xs text-[#526058]">{opt.hint}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* ============================================================== */}
+          {/* TAB: Thông báo & Bản tin buổi sáng                             */}
+          {/* ============================================================== */}
+          {activeSection === "notifications" && (
+            <div className="space-y-4">
               <MorningDigestSettingsCard isStaff={isStaff} />
             </div>
           )}
@@ -1317,130 +1360,161 @@ export function AccountPage() {
                 </>
               )}
 
-              {/* Full Data Quality Center inline */}
-              {!isStaff && diagnostics && (
-                <SyncDiagnosticsCard
-                  diagnostics={diagnostics}
-                  variant="full"
-                  onResync12Months={() => setPosResyncKey((k) => k + 1)}
-                  canTriggerSync={!isStaff && isKiotVietConnected}
-                />
-              )}
-
-              {/* Upgraded Sync History Card (separate from analysis snapshots) */}
-              {!isStaff && (syncHistory.length > 0 || isKiotVietConnected) && (
-                <section
-                  aria-label="Lịch sử đồng bộ gần đây"
-                  className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
+              {/* Progressive Disclosure: Data Quality, Sync History & Version Rollback */}
+              <section
+                aria-label="Quản lý nâng cao dữ liệu cửa hàng"
+                className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
+              >
+                <button
+                  type="button"
+                  aria-expanded={advancedDataOpen}
+                  onClick={() => setAdvancedDataOpen((prev) => !prev)}
+                  className="w-full px-5 sm:px-6 py-4 flex items-center justify-between gap-3 text-left hover:bg-[#FAFBF9] transition-colors cursor-pointer"
                 >
-                  <div className="p-5 sm:px-6 border-b border-[#E3E7E4] flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 className="text-base font-semibold text-[#111C16]">
-                        Lịch sử đồng bộ KiotViet gần đây
-                      </h2>
-                      <p className="text-xs text-[#526058] mt-0.5">
-                        Theo dõi các lần kéo dữ liệu từ KiotViet (thủ công, tự động hoặc đồng bộ lại
-                        lịch sử).
-                      </p>
-                    </div>
+                  <div className="space-y-0.5 min-w-0">
+                    <h2 className="text-sm sm:text-base font-semibold text-[#111C16]">
+                      Lịch sử phiên bản, khôi phục &amp; chất lượng dữ liệu
+                    </h2>
+                    <p className="text-xs text-[#526058]">
+                      Xem các phiên bản dữ liệu đã tải lên, khôi phục bản trước hoặc kiểm tra mặt hàng thiếu giá nhập.
+                    </p>
                   </div>
-
-                  {syncHistory.length === 0 ? (
-                    <div className="p-6 text-sm text-[#526058]">
-                      Chưa ghi nhận lần đồng bộ KiotViet nào.
-                    </div>
+                  {advancedDataOpen ? (
+                    <ChevronUp className="w-4 h-4 text-[#526058] shrink-0" aria-hidden="true" />
                   ) : (
-                    <>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left text-xs sm:text-sm border-collapse">
-                          <thead>
-                            <tr className="bg-[#F6F7F6] border-b border-[#E3E7E4] text-[#526058]">
-                              <th className="py-2.5 px-5 font-semibold whitespace-nowrap">
-                                Thời gian
-                              </th>
-                              <th className="py-2.5 px-4 font-semibold whitespace-nowrap">
-                                Phương thức
-                              </th>
-                              <th className="py-2.5 px-5 font-semibold whitespace-nowrap">
-                                Kết quả
-                              </th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-[#E3E7E4] text-[#111C16]">
-                            {visibleSyncHistory.map((entry, idx) => {
-                              const ok = entry.status === "success";
-                              return (
-                                <tr key={`${entry.synced_at}-${idx}`}>
-                                  <td className="py-3 px-5 font-medium whitespace-nowrap tnum text-[#111C16]">
-                                    {formatSyncShortTimeVn(entry.synced_at)}
-                                  </td>
-                                  <td className="py-3 px-4 whitespace-nowrap text-[#526058]">
-                                    {formatSyncTypeLabel(entry.sync_type)}
-                                  </td>
-                                  <td className="py-3 px-5">
-                                    <div className="space-y-0.5">
-                                      <span
-                                        className={`inline-flex items-center gap-1.5 font-semibold ${
-                                          ok ? "text-[#0F7B4F]" : "text-[#C0362C]"
-                                        }`}
-                                      >
-                                        {ok ? (
-                                          <CheckCircle2
-                                            className="w-3.5 h-3.5 shrink-0"
-                                            strokeWidth={2}
-                                            aria-hidden="true"
-                                          />
-                                        ) : (
-                                          <AlertCircle
-                                            className="w-3.5 h-3.5 shrink-0"
-                                            strokeWidth={2}
-                                            aria-hidden="true"
-                                          />
-                                        )}
-                                        <span>{ok ? "Thành công" : "Thất bại"}</span>
-                                        {ok && entry.synced_skus > 0 && (
-                                          <span className="font-normal text-xs text-[#6E7B73] tnum">
-                                            · {entry.synced_skus} mặt hàng
-                                          </span>
-                                        )}
-                                      </span>
-                                      {!ok && entry.message && (
-                                        <p className="text-xs text-[#526058] leading-snug">
-                                          {entry.message}
-                                        </p>
-                                      )}
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })}
-                          </tbody>
-                        </table>
-                      </div>
-
-                      {syncHistory.length > 5 && (
-                        <div className="px-5 py-3 border-t border-[#E3E7E4] bg-[#F6F7F6]/40">
-                          <button
-                            type="button"
-                            onClick={() => setShowAllSyncHistory((prev) => !prev)}
-                            className="text-xs sm:text-sm font-semibold text-[#0F7B4F] hover:text-[#0B613E] inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <span>
-                              {showAllSyncHistory
-                                ? "Thu gọn lịch sử đồng bộ"
-                                : `Xem toàn bộ lịch sử (${syncHistory.length} lần)`}
-                            </span>
-                            <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.8} />
-                          </button>
-                        </div>
-                      )}
-                    </>
+                    <ChevronDown className="w-4 h-4 text-[#526058] shrink-0" aria-hidden="true" />
                   )}
-                </section>
-              )}
+                </button>
 
-              {/* Dataset Versions & Safe Rollback */}
-              <DatasetVersionHistoryCard />
+                {advancedDataOpen && (
+                  <div className="p-4 sm:p-5 border-t border-[#EEF1EF] bg-[#FAFBF9]/60 space-y-4">
+                    {/* Full Data Quality Center inline */}
+                    {!isStaff && diagnostics && (
+                      <SyncDiagnosticsCard
+                        diagnostics={diagnostics}
+                        variant="full"
+                        onResync12Months={() => setPosResyncKey((k) => k + 1)}
+                        canTriggerSync={!isStaff && isKiotVietConnected}
+                      />
+                    )}
+
+                    {/* Upgraded Sync History Card (separate from analysis snapshots) */}
+                    {!isStaff && (syncHistory.length > 0 || isKiotVietConnected) && (
+                      <section
+                        aria-label="Lịch sử đồng bộ gần đây"
+                        className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
+                      >
+                        <div className="p-5 sm:px-6 border-b border-[#E3E7E4] flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h3 className="text-base font-semibold text-[#111C16]">
+                              Lịch sử đồng bộ KiotViet gần đây
+                            </h3>
+                            <p className="text-xs text-[#526058] mt-0.5">
+                              Theo dõi các lần kéo dữ liệu từ KiotViet (thủ công, tự động hoặc đồng bộ lại
+                              lịch sử).
+                            </p>
+                          </div>
+                        </div>
+
+                        {syncHistory.length === 0 ? (
+                          <div className="p-6 text-sm text-[#526058]">
+                            Chưa ghi nhận lần đồng bộ KiotViet nào.
+                          </div>
+                        ) : (
+                          <>
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left text-xs sm:text-sm border-collapse">
+                                <thead>
+                                  <tr className="bg-[#F6F7F6] border-b border-[#E3E7E4] text-[#526058]">
+                                    <th className="py-2.5 px-5 font-semibold whitespace-nowrap">
+                                      Thời gian
+                                    </th>
+                                    <th className="py-2.5 px-4 font-semibold whitespace-nowrap">
+                                      Phương thức
+                                    </th>
+                                    <th className="py-2.5 px-5 font-semibold whitespace-nowrap">
+                                      Kết quả
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[#E3E7E4] text-[#111C16]">
+                                  {visibleSyncHistory.map((entry, idx) => {
+                                    const ok = entry.status === "success";
+                                    return (
+                                      <tr key={`${entry.synced_at}-${idx}`}>
+                                        <td className="py-3 px-5 font-medium whitespace-nowrap tnum text-[#111C16]">
+                                          {formatSyncShortTimeVn(entry.synced_at)}
+                                        </td>
+                                        <td className="py-3 px-4 whitespace-nowrap text-[#526058]">
+                                          {formatSyncTypeLabel(entry.sync_type)}
+                                        </td>
+                                        <td className="py-3 px-5">
+                                          <div className="space-y-0.5">
+                                            <span
+                                              className={`inline-flex items-center gap-1.5 font-semibold ${
+                                                ok ? "text-[#0F7B4F]" : "text-[#C0362C]"
+                                              }`}
+                                            >
+                                              {ok ? (
+                                                <CheckCircle2
+                                                  className="w-3.5 h-3.5 shrink-0"
+                                                  strokeWidth={2}
+                                                  aria-hidden="true"
+                                                />
+                                              ) : (
+                                                <AlertCircle
+                                                  className="w-3.5 h-3.5 shrink-0"
+                                                  strokeWidth={2}
+                                                  aria-hidden="true"
+                                                />
+                                              )}
+                                              <span>{ok ? "Thành công" : "Thất bại"}</span>
+                                              {ok && entry.synced_skus > 0 && (
+                                                <span className="font-normal text-xs text-[#6E7B73] tnum">
+                                                  · {entry.synced_skus} mặt hàng
+                                                </span>
+                                              )}
+                                            </span>
+                                            {!ok && entry.message && (
+                                              <p className="text-xs text-[#526058] leading-snug">
+                                                {entry.message}
+                                              </p>
+                                            )}
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+
+                            {syncHistory.length > 5 && (
+                              <div className="px-5 py-3 border-t border-[#E3E7E4] bg-[#F6F7F6]/40">
+                                <button
+                                  type="button"
+                                  onClick={() => setShowAllSyncHistory((prev) => !prev)}
+                                  className="text-xs sm:text-sm font-semibold text-[#0F7B4F] hover:text-[#0B613E] inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <span>
+                                    {showAllSyncHistory
+                                      ? "Thu gọn lịch sử đồng bộ"
+                                      : `Xem toàn bộ lịch sử (${syncHistory.length} lần)`}
+                                  </span>
+                                  <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.8} />
+                                </button>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </section>
+                    )}
+
+                    {/* Dataset Versions & Safe Rollback */}
+                    <DatasetVersionHistoryCard />
+                  </div>
+                )}
+              </section>
             </div>
           )}
 
@@ -1482,14 +1556,13 @@ export function AccountPage() {
                           Sẵn sàng kích hoạt {pricingTrialDays} ngày dùng thử miễn phí
                         </p>
                         <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
-                          Gói dùng thử miễn phí {pricingTrialDays} ngày sẽ bắt đầu tính ngay sau khi bạn hoàn tất
-                          đồng bộ dữ liệu KiotViet lần đầu.
+                          Gói dùng thử miễn phí {pricingTrialDays} ngày sẽ bắt đầu tính ngay sau khi bạn thêm dữ liệu cửa hàng lần đầu.
                         </p>
                         {activeSub?.activation_deadline_at && (
                           <p className="text-xs text-[#9A4A0B] font-medium tnum pt-0.5">
                             Hạn kích hoạt đến ngày {formatDateVn(activeSub.activation_deadline_at)}
                             {subscriptionProgress.daysLeft > 0
-                              ? ` (còn ${subscriptionProgress.daysLeft} ngày để kết nối)`
+                              ? ` (còn ${subscriptionProgress.daysLeft} ngày để bắt đầu)`
                               : ""}
                           </p>
                         )}
@@ -1501,7 +1574,7 @@ export function AccountPage() {
                         to="/app/connect"
                         className="min-h-[42px] px-4 rounded-[9px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
                       >
-                        <span>Kết nối KiotViet ngay</span>
+                        <span>Thêm dữ liệu ngay</span>
                         <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
                       </Link>
                     </div>
@@ -2053,6 +2126,34 @@ export function AccountPage() {
                   </div>
                 </section>
               )}
+            </div>
+          )}
+
+          {/* ============================================================== */}
+          {/* SECTION: Trợ giúp & Liên hệ hỗ trợ                             */}
+          {/* ============================================================== */}
+          {activeSection === "support" && (
+            <div className="space-y-4">
+              <section
+                aria-label="Hướng dẫn sử dụng nhanh"
+                className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] p-5 sm:px-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+              >
+                <div className="space-y-0.5">
+                  <h2 className="text-base font-semibold text-[#111C16]">
+                    Trung tâm trợ giúp &amp; câu hỏi thường gặp
+                  </h2>
+                  <p className="text-xs sm:text-[13px] text-[#526058]">
+                    Xem hướng dẫn thêm dữ liệu bán hàng, lập đơn theo ngân sách và chính sách thanh toán.
+                  </p>
+                </div>
+                <Link
+                  to="/help"
+                  className="min-h-[40px] px-4 rounded-[9px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-[#0F7B4F] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+                >
+                  <span>Mở hướng dẫn</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                </Link>
+              </section>
 
               <AccountSupportSection />
             </div>

@@ -16,8 +16,8 @@ import {
   Wallet,
   X,
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
 import { AlertBanner } from "../components/AlertBanner";
 import { HorizonSwitcher } from "../components/HorizonSwitcher";
@@ -179,9 +179,10 @@ export function InventoryPage() {
     setPreselectedSkus,
     setDraftOverrides,
     setSelectedProduct,
+    setCopilotOpen,
   } = useWorkspace();
   const notify = useNotify();
-  const navigate = useNavigate();
+  const keepingProductForCopilotRef = useRef(false);
   const [searchParams] = useSearchParams();
   const urlStatus = searchParams.get("status");
   const urlQuery = searchParams.get("q") || "";
@@ -209,15 +210,20 @@ export function InventoryPage() {
 
   useEffect(() => {
     if (drawerState?.item) {
+      keepingProductForCopilotRef.current = false;
       setSelectedProduct({
         sku: drawerState.item.sku,
         productName: drawerState.item.product_name,
+        status: drawerState.item.status,
       });
-    } else {
+    } else if (!keepingProductForCopilotRef.current) {
       setSelectedProduct(null);
     }
-    return () => setSelectedProduct(null);
   }, [drawerState, setSelectedProduct]);
+
+  useEffect(() => {
+    return () => setSelectedProduct(null);
+  }, [setSelectedProduct]);
 
   useEffect(() => {
     const parsed = parseInitialStatus(urlStatus);
@@ -273,13 +279,14 @@ export function InventoryPage() {
   };
 
   const handleAskAiAboutProduct = (item: InventoryItemOut) => {
-    setDrawerState(null);
-    navigate("/app/assistant", {
-      state: {
-        product: { sku: item.sku, productName: item.product_name },
-        askProductPrompt: `Phân tích mặt hàng ${item.product_name} (${item.sku}): tồn kho hiện tại, hàng chờ nhập và nhu cầu ${horizonDays} ngày tới có cần nhập thêm không?`,
-      },
+    keepingProductForCopilotRef.current = true;
+    setSelectedProduct({
+      sku: item.sku,
+      productName: item.product_name,
+      status: item.status,
     });
+    setDrawerState(null);
+    setCopilotOpen(true);
   };
 
   const handleAddToOrder = (item: InventoryItemOut) => {
@@ -390,20 +397,29 @@ export function InventoryPage() {
     const isNeg =
       Boolean(item.is_negative_margin) ||
       (item.purchase_unit_cost > 0 && item.ref_price > 0 && item.purchase_unit_cost >= item.ref_price);
+    const isMissingCost = item.purchase_unit_cost <= 0;
+    const isOutOfStock = item.opening_stock <= 0;
     const minQty = Math.max(1, item.pack_size || 1, item.minimum_order_qty || 1);
     const isQueued = preselectedSkus.includes(item.sku);
     const queuedQty = draftOverrides[item.sku] ?? item.suggested_order_qty ?? minQty;
     const hClass = compact ? "min-h-[34px] px-3 text-xs" : "min-h-[36px] px-3 text-xs sm:text-[13px]";
 
-    if (isNeg) {
+    // Thiếu thông tin / giá nhập >= giá bán -> Bổ sung dữ liệu
+    if (isNeg || isMissingCost) {
       return (
-        <span
-          title="Mặt hàng bị khóa do giá nhập cao hơn hoặc bằng giá bán"
-          className={`${hClass} rounded-[8px] bg-[#F1F3F1] border border-[#E3E7E4] text-[#6E7B73] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap select-none`}
+        <button
+          type="button"
+          onClick={() => setDrawerState({ item, focus: "default" })}
+          title={
+            isNeg
+              ? "Giá nhập đang cao hơn hoặc bằng giá bán — bấm để kiểm tra"
+              : "Mặt hàng đang thiếu giá nhập — bấm để xem chi tiết"
+          }
+          className={`${hClass} rounded-[8px] border border-[#EFE0C4] bg-[#FFFBF2] hover:bg-[#FEF3DC] text-[#9A4A0B] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer`}
         >
           <Lock className="w-3.5 h-3.5 text-[#B45309] shrink-0" strokeWidth={1.7} aria-hidden="true" />
-          <span>Không thể thêm</span>
-        </span>
+          <span>Bổ sung dữ liệu</span>
+        </button>
       );
     }
 
@@ -419,61 +435,73 @@ export function InventoryPage() {
       );
     }
 
-    if (item.status === "low" && item.incoming_stock > 0) {
+    // Hàng đang về -> Theo dõi đơn nhập
+    if (item.incoming_stock > 0) {
       return (
         <button
           type="button"
           onClick={() => setDrawerState({ item, focus: "incoming" })}
           className={`${hClass} rounded-[8px] border border-[#C6DFD2] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] font-semibold whitespace-nowrap transition-colors cursor-pointer`}
         >
-          Kiểm tra chờ nhập
+          Theo dõi đơn nhập
         </button>
       );
     }
 
+    // Tồn nhiều -> Xử lý hàng tồn (mở chi tiết + tính giá xả hàng)
     if (item.status === "overstock") {
       return (
         <button
           type="button"
           onClick={() => setDrawerState({ item, focus: "default" })}
-          className={`${hClass} rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-[#526058] hover:text-[#111C16] font-medium whitespace-nowrap transition-colors cursor-pointer`}
+          className={`${hClass} rounded-[8px] border border-[#EFE0C4] bg-[#FFFBF2] hover:bg-[#FEF3DC] text-[#9A4A0B] font-semibold whitespace-nowrap transition-colors cursor-pointer`}
         >
-          Xem chi tiết
+          Xử lý hàng tồn
         </button>
       );
     }
 
+    // Sắp hết / Đã hết -> Nhập thêm / Ưu tiên nhập
+    if (item.status === "low" || isOutOfStock) {
+      return (
+        <button
+          type="button"
+          onClick={() => handleAddToOrder(item)}
+          className={`${hClass} rounded-[8px] bg-[#EBF4EF] hover:bg-[#0F7B4F] text-[#0F7B4F] hover:text-[#FFFFFF] border border-[#C6DFD2] hover:border-[#0F7B4F] font-semibold whitespace-nowrap transition-colors cursor-pointer`}
+        >
+          {isOutOfStock ? "Ưu tiên nhập" : "Nhập thêm"}
+        </button>
+      );
+    }
+
+    // Ổn định -> Chi tiết (không hiện nút thêm vào đơn nhập)
     return (
       <button
         type="button"
-        onClick={() => handleAddToOrder(item)}
-        className={`${hClass} rounded-[8px] bg-[#EBF4EF] hover:bg-[#0F7B4F] text-[#0F7B4F] hover:text-[#FFFFFF] border border-[#C6DFD2] hover:border-[#0F7B4F] font-semibold whitespace-nowrap transition-colors cursor-pointer`}
+        onClick={() => setDrawerState({ item, focus: "default" })}
+        className={`${hClass} rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-[#526058] hover:text-[#111C16] font-medium whitespace-nowrap transition-colors cursor-pointer`}
       >
-        + Thêm đơn
+        Chi tiết
       </button>
     );
   };
 
+  const showIncomingFilter = incomingCount > 0 || statusFilter === "incoming";
+
   return (
     <div className="space-y-4">
-      {/* Editorial Workspace Header + Labeled Horizon Switcher */}
+      {/* Clean Action-Oriented Workspace Header */}
       <section className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
         <div className="space-y-0.5">
           <h1 className="text-2xl sm:text-[26px] font-semibold tracking-[-0.01em] text-[#111C16] leading-tight">
             Hàng hóa
           </h1>
           <p className="text-sm text-[#526058]">
-            Phân tích tồn kho, hàng chờ nhập và nhu cầu bán dự kiến trong {horizonDays} ngày tới
+            Biết mặt hàng nào cần nhập thêm hoặc giảm nhập trong {horizonDays} ngày tới.
           </p>
         </div>
         {hasDataset && (
           <div className="flex items-center gap-2.5 shrink-0">
-            <span
-              className="text-xs font-medium text-[#6E7B73] whitespace-nowrap hidden sm:inline"
-              title="Khung ngày chỉ ảnh hưởng đến nhu cầu dự báo và gợi ý nhập bổ sung; số lượng tồn hiện tại không thay đổi."
-            >
-              Khung kế hoạch
-            </span>
             <HorizonSwitcher variant="light" />
           </div>
         )}
@@ -481,17 +509,19 @@ export function InventoryPage() {
 
       {!hasDataset ? (
         <NoDatasetCard
-          title="Chưa có danh sách tồn kho"
+          title="Chưa có danh sách hàng hóa"
           description="Kết nối KiotViet hoặc tải tệp Excel / CSV bán hàng để theo dõi hàng sắp hết, hàng tồn nhiều và số ngày đủ bán cho từng mặt hàng."
         />
       ) : inventoryQuery.isLoading && !data ? (
         <InventorySkeleton />
       ) : (
         <>
-          {/* Unified 5-Tab Clickable Summary-Filter Strip */}
+          {/* Focused Status Filter Strip (4 cards by default; 5th "Chờ nhập" shown when relevant) */}
           <section
-            aria-label="Tổng quan và lọc trạng thái tồn kho"
-            className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5"
+            aria-label="Lọc trạng thái hàng hóa"
+            className={`grid grid-cols-2 gap-2.5 ${
+              showIncomingFilter ? "sm:grid-cols-3 lg:grid-cols-5" : "lg:grid-cols-4"
+            }`}
           >
             <button
               type="button"
@@ -588,25 +618,27 @@ export function InventoryPage() {
               <p className="text-[11px] text-[#6E7B73]">Đủ bán theo kế hoạch</p>
             </button>
 
-            <button
-              type="button"
-              aria-pressed={statusFilter === "incoming"}
-              onClick={() => handleSelectStatus("incoming")}
-              className={`col-span-2 sm:col-span-1 bg-[#FFFFFF] border rounded-[12px] px-3.5 py-3 text-left transition-colors cursor-pointer space-y-1 ${
-                statusFilter === "incoming"
-                  ? "border-[#0F7B4F] bg-[#F5FAF7] ring-1 ring-[#0F7B4F]/20"
-                  : "border-[#E3E7E4] hover:border-[#C6DFD2]"
-              }`}
-            >
-              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#526058]">
-                <Truck className="w-3.5 h-3.5 text-[#0F7B4F] shrink-0" strokeWidth={1.7} aria-hidden="true" />
-                <span>Chờ nhập</span>
-              </span>
-              <p className="text-lg sm:text-xl font-bold text-[#0F7B4F] tnum leading-tight">
-                {incomingCount} <span className="text-xs sm:text-sm font-medium">mặt hàng</span>
-              </p>
-              <p className="text-[11px] text-[#6E7B73]">Phiếu tạm chờ nhận</p>
-            </button>
+            {showIncomingFilter && (
+              <button
+                type="button"
+                aria-pressed={statusFilter === "incoming"}
+                onClick={() => handleSelectStatus("incoming")}
+                className={`col-span-2 sm:col-span-1 bg-[#FFFFFF] border rounded-[12px] px-3.5 py-3 text-left transition-colors cursor-pointer space-y-1 ${
+                  statusFilter === "incoming"
+                    ? "border-[#0F7B4F] bg-[#F5FAF7] ring-1 ring-[#0F7B4F]/20"
+                    : "border-[#E3E7E4] hover:border-[#C6DFD2]"
+                }`}
+              >
+                <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#526058]">
+                  <Truck className="w-3.5 h-3.5 text-[#0F7B4F] shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                  <span>Hàng đang về</span>
+                </span>
+                <p className="text-lg sm:text-xl font-bold text-[#0F7B4F] tnum leading-tight">
+                  {incomingCount} <span className="text-xs sm:text-sm font-medium">mặt hàng</span>
+                </p>
+                <p className="text-[11px] text-[#6E7B73]">Đơn nhập chờ nhận</p>
+              </button>
+            )}
           </section>
 
           {/* P0 Transparent Data Scope Strip (18/38 SKUs — Wireframe #2 & #8) */}
@@ -793,9 +825,9 @@ export function InventoryPage() {
                         </th>
                         <th
                           className="py-2.5 px-3 text-right font-medium whitespace-nowrap"
-                          title="Số lượng đang nằm trong phiếu nhập tạm chưa hoàn tất trên KiotViet"
+                          title="Số lượng đang nằm trong đơn nhập chờ nhận hàng"
                         >
-                          Chờ nhập
+                          Đang về
                         </th>
                         <th
                           className="py-2.5 px-3 text-right font-medium whitespace-nowrap"
