@@ -1,9 +1,9 @@
 # Báo cáo Hiện trạng Toàn diện Website RetailPilot AI
 
-> **Ngày đồng bộ báo cáo:** 27/11/2026 (cập nhật sau **Product Simplification Phases 1–3**)  
-> **Phạm vi:** Toàn bộ website **RetailPilot AI** (Cổng công khai & Xác thực, Onboarding trung lập & Data Import V2, 3 màn hình nghiệp vụ cốt lõi `Dự báo · Nhập hàng · Hàng hóa` + Ngăn kéo `Trợ lý AI`, `Cài đặt` 7 mục & Thanh toán VietQR, và Admin Portal)  
-> **Codebase tham chiếu:** Nhánh `dev` (`a323735` — Product Simplification Phases 1–3 · `c02996a` — Data Import V2 · Production live: `https://retailpilot.tutorhub.id.vn` / EC2 `16.179.1.156` · Bundle `index--1m2-auM.js`)  
-> **Minh họa trực quan:** **32 ảnh chụp màn hình thực tế** (`1280x840`, zero console/5xx error trong phiên kiểm thử QA cục bộ trên bản build production)
+> **Ngày đồng bộ báo cáo:** 27/11/2026 (cập nhật sau **Product Simplification Phases 1–3** & **Conversion / First-Time UX + Public Read-Only Sandbox**)  
+> **Phạm vi:** Toàn bộ website **RetailPilot AI** (Cổng công khai & Showcase ảnh thật, Sandbox chỉ-xem không cần đăng ký `/demo`, Onboarding trung lập & Data Import V2, 3 màn hình nghiệp vụ cốt lõi `Dự báo · Nhập hàng · Hàng hóa` + Ngăn kéo `Trợ lý AI`, `Cài đặt` 7 mục & Thanh toán VietQR, và Admin Portal)  
+> **Codebase tham chiếu:** Nhánh `dev` (`2bdc1e3` — Public Sandbox, Honest Social Proof & Short-History UX · `a323735` — Product Simplification Phases 1–3 · `c02996a` — Data Import V2 · Production live: `https://retailpilot.tutorhub.id.vn` / EC2 `16.179.1.156` · Bundle `index-BZxD_SM9.js`)  
+> **Minh họa trực quan:** **33 ảnh chụp màn hình thực tế** (`1280x840`, zero console/5xx error — kết hợp ảnh chụp trực tiếp trên production `https://retailpilot.tutorhub.id.vn` và kiểm thử QA cục bộ)
 
 ---
 
@@ -12,8 +12,8 @@
 1. [Tóm tắt điều hành & Tiến trình nâng cấp (Data Import V2 -> Product Simplification)](#1-tóm-tắt-điều-hành--tiến-trình-nâng-cấp-data-import-v2---product-simplification)
 2. [Kiến trúc hệ thống & Quy mô kỹ thuật hiện tại](#2-kiến-trúc-hệ-thống--quy-mô-kỹ-thuật-hiện-tại)
 3. [Ma trận 17 trang React & Phân hệ nghiệp vụ](#3-ma-trận-17-trang-react--phân-hệ-nghiệp-vụ)
-4. [Hành trình Toàn bộ Website qua 32 Màn hình Thực tế](#4-hành-trình-toàn-bộ-website-qua-32-màn-hình-thực-tế)
-   - [Phần A: Cổng Công khai, Xác thực & Trung tâm Hỗ trợ (Ảnh 01–06)](#phần-a-cổng-công-khai-xác-thực--trung-tâm-hỗ-trợ-ảnh-0106)
+4. [Hành trình Toàn bộ Website qua 33 Màn hình Thực tế](#4-hành-trình-toàn-bộ-website-qua-33-màn-hình-thực-tế)
+   - [Phần A: Cổng Công khai, Showcase Ảnh thật, Xác thực & Trung tâm Hỗ trợ (Ảnh 01–06)](#phần-a-cổng-công-khai-showcase-ảnh-thật-xác-thực--trung-tâm-hỗ-trợ-ảnh-0106)
    - [Phần B: Onboarding Trung lập & Data Import V2 (Ảnh 07–14)](#phần-b-onboarding-trung-lập--data-import-v2-ảnh-0714)
    - [Phần C: 3 Màn hình Nghiệp vụ Cốt lõi & Ngăn kéo Trợ lý AI (Ảnh 15–22)](#phần-c-3-màn-hình-nghiệp-vụ-cốt-lõi--ngăn-kéo-trợ-lý-ai-ảnh-1522)
    - [Phần D: Cài đặt 7 mục, Thanh toán VietQR & Admin Portal (Ảnh 23–31)](#phần-d-cài-đặt-7-mục-thanh-toán-vietqr--admin-portal-ảnh-2331)
@@ -32,23 +32,23 @@ Sau khi hoàn thiện **Data Import V2** (hỗ trợ song song **KiotViet API** 
 | **Điều hướng chính sau đăng nhập** | 5 tab (`Tổng quan`, `Nhập hàng`, `Hàng hóa`, `Trợ lý AI`, `Cài đặt`) | 5 tab | **Đúng 3 tab nghiệp vụ** (`Dự báo`, `Nhập hàng`, `Hàng hóa`); `Cài đặt` chuyển vào menu Tài khoản; nút nổi **`Hỏi trợ lý AI`** toàn cục |
 | **Trợ lý AI Copilot** | Trang riêng `/app/assistant`, hiện tool steps nội bộ | Trang riêng, chân trang có chỗ vẫn ghi `KiotViet` | **Ngăn kéo trượt (`CopilotDrawer`)** theo ngữ cảnh trang/sản phẩm, ẩn bước kỹ thuật nội bộ, nguồn dữ liệu động |
 | **Màn hình cốt lõi (`Dự báo`, `Nhập hàng`, `Hàng hóa`)** | Nhiều KPI/bộ lọc/preset kỹ thuật xuất hiện cùng lúc | Thêm cảnh báo dữ liệu cũ & Readiness | **Bố cục đọc nhanh 5 giây**, nhập vốn trực diện (`3tr / 5tr / 10tr`), Progressive Disclosure ẩn mục phụ, hành động theo trạng thái từng SKU |
-| **Trải nghiệm lần đầu & Cài đặt** | Banner mẫu 3 nút dễ tràn mobile; Cài đặt 5 mục dài | Màn hình trống trung lập | **Checklist 4 bước tương tác**, banner mẫu 1 CTA gọn gàng (không tràn 390px), **Cài đặt 7 mục** rõ ràng, khung `VietQR` không gãy mã |
+| **Trải nghiệm lần đầu & Cài đặt** | Banner mẫu 3 nút dễ tràn mobile; Cài đặt 5 mục dài | Màn hình trống trung lập | **Vào thử `/demo` 0 cần đăng ký** (sandbox chỉ-xem ép ở server, 7,5 tháng, AI 0-LLM), thẻ `"Xem thử dữ liệu mẫu"` nổi bật đầu `NoDatasetCard`, màn hình `< 14 ngày` ẩn biểu đồ phẳng + ưu tiên việc làm ngay, **Cài đặt 7 mục** rõ ràng |
 
 ---
 
 ## 2. Kiến trúc hệ thống & Quy mô kỹ thuật hiện tại
 
-Số liệu kiểm đếm trực tiếp từ mã nguồn nhánh `dev` (sau commit `a323735`):
+Số liệu kiểm đếm trực tiếp từ mã nguồn nhánh `dev` (sau commit `2bdc1e3`):
 
 - **Backend API (`api/`):**
   - **14 routers (`api/routers/`):** `admin.py`, `admin_ops.py`, `admin_platform.py`, `auth.py`, `billing.py`, `copilot.py`, `dashboard.py`, `datasets.py`, `notifications.py`, `orders.py`, `pos_sync.py`, `store.py`, `support.py`, `webhooks.py`.
-  - **151 HTTP operations / 134 unique OpenAPI paths**, phân bổ theo nhóm: `admin (45)`, `auth (18)`, `copilot (18)`, `orders (15)`, `datasets (13)`, `billing (8)`, `store (7)`, `pos-sync (6)`, `subscription (4)`, `support (4)`, `notifications (3)`, `system (3)`, `dashboard (2)`, `forecast (1)`, `health (1)`, `inventory (1)`, `pricing (1)`, `webhooks (1)`.
-  - **32 service modules (`api/services/`):** Gồm `dataset_import_service.py`, `dataset_merge_service.py`, `template_builder.py`, `pii_audit_service.py`, `pos_adapters.py`, `pos_scheduler.py`, `pos_sync_service.py`, `engine_adapter.py`, `copilot_agent.py`, `copilot_tools.py`, `copilot_masking.py`, `vietqr_service.py`, `morning_digest_service.py`, `pdf_export.py`, `receipt_pdf.py`, v.v.
+  - **153 HTTP operations / 136 unique OpenAPI paths** (bổ sung `POST /api/v1/auth/public-demo` và `POST /api/v1/copilot/public-demo-ask` với rate-limit IP và middleware ép chỉ-xem `403 DEMO_READONLY`).
+  - **33 service modules (`api/services/`):** Bổ sung `public_sandbox.py` (cửa hàng mẫu cô lập 7,5 tháng dùng chung không PII + bộ trả lời Copilot xác định 0-LLM) cùng `dataset_import_service.py`, `dataset_merge_service.py`, `template_builder.py`, `pii_audit_service.py`, `pos_adapters.py`, `pos_scheduler.py`, `pos_sync_service.py`, `engine_adapter.py`, `copilot_agent.py`, `copilot_tools.py`, `copilot_masking.py`, `vietqr_service.py`, `morning_digest_service.py`, `pdf_export.py`, `receipt_pdf.py`, v.v.
 - **Database (`api/models.py` — 33 bảng ORM):**
   - Cốt lõi cửa hàng & dữ liệu: `users`, `stores`, `store_sku_overrides`, `dataset_uploads`, `dataset_preview_sessions`, `dataset_audit_logs`, `analysis_snapshots`, `purchase_orders`, `pos_connections`.
   - AI Copilot & cá nhân hóa: `chat_sessions`, `chat_messages`, `store_memories`, `copilot_action_proposals`, `copilot_audit_logs`.
   - Thương mại, bảo mật & vận hành Admin: `subscriptions`, `subscription_plans`, `payment_orders`, `payment_transactions`, `refund_requests`, `trial_claims`, `user_sessions`, `email_verification_codes`, `password_reset_tokens`, `email_logs`, `security_audit_logs`, `rate_limit_buckets`, `support_tickets`, `support_ticket_messages`, `notifications`, `system_announcements`, `feature_flags`, `system_heartbeats`, `admin_audit_logs`.
-- **Frontend (`web/src/`):** **17 trang React (`pages/*.tsx`, đã dọn `ForecastPage.tsx` dư thừa)** và **58 UI components (`components/**/*.tsx`)**, build Vite (`2.146 modules`, bundle `index--1m2-auM.js`).
+- **Frontend (`web/src/`):** **17 trang React (`pages/*.tsx`, thêm route `/demo`)** và **58 UI components (`components/**/*.tsx`)**, kèm 4 ảnh showcase thật (`web/public/showcase/*.png`), build Vite (`2.146 modules`, bundle `index-BZxD_SM9.js`).
 - **Bộ kiểm thử tự động:** **10 file test Core/ML** (`tests/test_*.py`), **24 file test Backend API** (`tests_api/test_*.py`), và **20 file test Frontend** (`web/src/__tests__/*.test.tsx`, bổ sung `phase1-product-simplification.test.tsx`).
 
 ```mermaid
@@ -101,17 +101,22 @@ flowchart LR
 
 ---
 
-## 4. Hành trình Toàn bộ Website qua 32 Màn hình Thực tế
+## 4. Hành trình Toàn bộ Website qua 33 Màn hình Thực tế
 
-25 ảnh trọng tâm (01–09, 15–29 kèm 25b) vừa được chụp mới trực tiếp trên bản build production `a323735` chạy cục bộ (`1280x840`, **0 console error, 0 HTTP 5xx**); 7 ảnh luồng Import chi tiết (10–14) và Admin Portal (30–31) giữ nguyên từ cùng ngày 27/11/2026 do không đổi giao diện.
+Các màn hình trọng tâm vừa nâng cấp (`01`, `01b`, `15`, `22`) được chụp trực tiếp trên **production live `https://retailpilot.tutorhub.id.vn`** (`2bdc1e3`, `1280x840`, **0 console error, 0 HTTP 5xx**), kết hợp ảnh chụp QA mới nhất của `NoDatasetCard` (`07`) và màn hình lịch sử ngắn `< 14 ngày` (`17`).
 
 ---
 
-### Phần A: Cổng Công khai, Xác thực & Trung tâm Hỗ trợ (Ảnh 01–06)
+### Phần A: Cổng Công khai, Showcase Ảnh thật, Xác thực & Trung tâm Hỗ trợ (Ảnh 01–06)
 
-#### 01. Trang chủ (`/` — Định vị mới & Mô phỏng vốn nhập hàng)
+#### 01. Trang chủ (`/` — CTA Vào thử `/demo` 1 chạm & Mô phỏng vốn nhập hàng)
 ![Landing Page](docs/screenshots/full_website/01_landing_page.png)
-- **Định vị sản phẩm rõ ràng ngay màn hình đầu tiên:** Tiêu đề phụ **`TRỢ LÝ DỰ BÁO BÁN HÀNG & QUYẾT ĐỊNH NHẬP HÀNG`**, nhấn mạnh dùng được với **KiotViet, Sapo, MISA eShop, Sổ Bán Hàng, iPOS hoặc tệp Excel có sẵn**, đi kèm widget mô phỏng gợi ý nhập hàng theo 3 mức vốn (`3,5 triệu`, `5 triệu`, `8 triệu`) và khối 4 câu hỏi cốt lõi ngay phía dưới.
+- **Định vị rõ ràng + lối vào xem thử 0 rào cản:** Nút chính **`Xem thử cửa hàng mẫu`** (`/demo`) đặt cạnh **`Dùng thử 14 ngày →`** trên cùng một hàng gọn gàng kèm cam kết `"Vào xem thử ngay, không cần đăng ký"`, đi cùng widget mô phỏng gợi ý nhập hàng 3 mức vốn (`3,5 triệu`, `5 triệu`, `8 triệu`).
+
+#### 01b. Showcase 4 Màn hình Thực tế & Bằng chứng Kiểm chứng Trung thực (`/`)
+![Landing Showcase](docs/screenshots/full_website/01b_landing_showcase.png)
+- Trình chiếu **4 ảnh chụp ứng dụng thật** có chuyển tab (`1. Dự báo bán hàng`, `2. Nhập hàng theo vốn`, `3. Phân tích hàng hóa`, `4. Trợ lý AI theo ngữ cảnh`) kèm nút **`Mở cửa hàng mẫu để bấm thử`** dẫn thẳng vào `/demo`.
+- Ngay phía dưới là khối **Kết quả kiểm chứng kỹ thuật trên bộ dữ liệu mẫu** (độ chính xác dự báo 7 ngày `91,2%` / WAPE `8,78%` trên 39 mặt hàng · 7.915 dòng · 8 tháng; tối ưu `99,95%` ngân sách `5.997.000đ/6.000.000đ`, 0 vi phạm biên âm) gắn nhãn minh bạch **"Số liệu kiểm thử nội bộ · Không phải đánh giá khách hàng thật"**.
 
 #### 02. Trang Bảng giá (`/pricing`)
 ![Pricing Page](docs/screenshots/full_website/02_pricing_page.png)
@@ -137,9 +142,9 @@ flowchart LR
 
 ### Phần B: Onboarding Trung lập & Data Import V2 (Ảnh 07–14)
 
-#### 07. Trạng thái chưa có dữ liệu trung lập (`/app` — Neutral Empty State trong Shell 3 tab)
+#### 07. Trạng thái chưa có dữ liệu trung lập (`/app` — Nổi bật "Xem thử dữ liệu mẫu" ở vị trí đầu tiên)
 ![Empty State Neutral](docs/screenshots/full_website/07_empty_state_neutral.png)
-- Thanh điều hướng mới chỉ còn 3 tab (`Dự báo`, `Nhập hàng`, `Hàng hóa`), hiển thị 2 lựa chọn ngang hàng: **Tôi sử dụng KiotViet** (`Kết nối KiotViet`) và **Tôi dùng phần mềm khác hoặc Excel** (`Tải dữ liệu bán hàng`), cùng lối tắt `"Dùng thử ->"` cửa hàng mẫu.
+- Thanh điều hướng 3 tab (`Dự báo`, `Nhập hàng`, `Hàng hóa`) kèm Checklist 4 bước làm quen, và đưa thẻ **`KHUYÊN DÙNG CHO LẦN ĐẦU — Xem thử ngay trên cửa hàng tạp hóa mẫu (7,5 tháng)`** với nút **`Xem thử dữ liệu mẫu →`** lên vị trí nổi bật nhất phía trên 2 lựa chọn kết nối KiotViet và tải tệp Excel / CSV (kỳ dùng thử 14 ngày chưa bắt đầu tính khi xem thử).
 
 #### 08. Onboarding — Tab Kết nối tự động KiotViet (`/app/connect`)
 ![Connect KiotViet Tab](docs/screenshots/full_website/08_connect_kiotviet_tab.png)
@@ -173,20 +178,20 @@ flowchart LR
 
 ### Phần C: 3 Màn hình Nghiệp vụ Cốt lõi & Ngăn kéo Trợ lý AI (Ảnh 15–22)
 
-#### 15. Màn hình 01 — `Dự báo bán hàng` (`/app` — Bố cục đọc nhanh 5 giây)
+#### 15. Màn hình 01 — `Dự báo bán hàng` (`/demo` -> `/app` — Sandbox chỉ-xem 7,5 tháng trên Production)
 ![Dashboard Overview Full](docs/screenshots/full_website/15_dashboard_overview_full.png)
-- **Đơn giản hóa triệt để theo Wireframe 4.2:** Thanh trên chỉ gồm 3 tab (`Dự báo`, `Nhập hàng`, `Hàng hóa`) + banner cửa hàng mẫu gọn 1 nút chính (`Thêm dữ liệu →` + `Thoát xem thử`).
-- Card chính làm nổi bật **Doanh thu dự kiến 7 ngày tới (`11.791.689đ`)**, mức so sánh với trung bình 3 tháng, doanh thu nếu chỉ bán tồn hiện tại (`6,8 triệu`), biểu đồ 3 cột gọn (`9,32tr -> 10,2tr -> 11,79tr`), nút `"Xem cách tính"` và liên kết `"Xem nhu cầu từng mặt hàng →"`.
-- Ngay dưới là đúng 2 card rủi ro (**Sắp hết hàng: `5 mặt hàng`**, **Hàng tồn nhiều: `10,7 triệu`**), khối **"Việc bạn nên làm hôm nay"**, nút nổi **`Hỏi trợ lý AI`** ở góc phải dưới, và `ImpactReportCard` thu gọn mặc định theo Progressive Disclosure.
+- **Vào xem ngay không cần đăng ký qua `/demo`:** Hiển thị banner xanh lá chỉ-xem **`Đang xem cửa hàng mẫu (7,5 tháng · chế độ chỉ xem)`** kèm nút chuyển đổi **`Dùng cho tiệm của bạn →`** (`/register`) và **`Về trang chủ`**.
+- Card chính làm nổi bật **Doanh thu dự kiến 7 ngày tới (`11.791.689đ`)**, dòng so sánh đã hết lặp từ (**`Tăng 15,7% so với trung bình 3 tháng gần nhất`**), doanh thu nếu chỉ bán tồn hiện tại (`6,8 triệu`), biểu đồ 3 cột gọn (`9,32tr -> 10,2tr -> 11,79tr`), nút `"Xem cách tính"` và liên kết `"Xem nhu cầu từng mặt hàng →"`.
+- Ngay dưới là 2 card rủi ro (**Sắp hết hàng: `5 mặt hàng`**, **Hàng tồn nhiều: `10,7 triệu`**), khối **"Việc bạn nên làm hôm nay"** và nút nổi **`Hỏi trợ lý AI`**.
 
 #### 16. Modal Minh bạch Phương pháp Dự báo (`Xem cách tính`)
 ![Forecast Readiness Modal](docs/screenshots/full_website/16_forecast_readiness_modal.png)
 - Mở trực tiếp từ nút `"Xem cách tính"` dưới biểu đồ doanh thu: giải thích rõ nguồn dữ liệu, số tháng lịch sử, mức độ tin cậy dự báo và sự khác biệt giữa doanh thu tiềm năng với doanh thu nếu chỉ bán lượng tồn hiện có.
 
-#### 17. Checklist 4 bước làm quen & Cảnh báo Tồn kho đã cũ (`/app` — Dữ liệu Sapo cũ 6 ngày)
+#### 17. Trải nghiệm Dữ liệu Lịch sử Ngắn `< 14 ngày` (`/app` — Dữ liệu Sapo 5/14 ngày)
 ![Dashboard Stale Alert](docs/screenshots/full_website/17_dashboard_stale_alert.png)
-- Hiển thị **Checklist 4 bước tương tác (`Bắt đầu nhanh · 2/4`)** với thanh tiến độ, đánh dấu hoàn thành 2 bước đầu, làm nổi bật bước 3 (`Lên đơn nhập →`) và bước 4 (`Hỏi Trợ lý AI` mở thẳng drawer).
-- Bên dưới là banner cảnh báo dữ liệu cũ màu đỏ gọn gàng (`"Dữ liệu đã 6 ngày chưa được cập nhật..."` + `"Cập nhật tồn kho →"`) cùng nhãn trạng thái trung thực `Chưa đủ lịch sử bán hàng` trên card dự báo (`3.624.185đ`).
+- **Không vẽ biểu đồ cột phẳng khi chưa đủ 14 ngày:** Khi lịch sử bán hàng còn `< 14 ngày`, hệ thống ẩn hoàn toàn biểu đồ so sánh và `0,0%`, đưa các phần **đang chạy tốt ngay** lên làm nội dung chính (`Sắp hết hàng: 3 mặt hàng`, `Hàng tồn nhiều`, `Việc bạn nên làm hôm nay` với gợi ý nhập cụ thể, `Đề xuất nhập hàng theo ngân sách 6 triệu: 747.000đ` + nút `Lên đơn nhập →`).
+- Phía dưới hiển thị thẻ trạng thái trung thực **`Hệ thống đang học dữ liệu · 5/14 ngày`** với thanh tiến độ (`Cần thêm 9 ngày hóa đơn để bật biểu đồ dự báo xu hướng`), danh sách các tính năng đã sẵn sàng hôm nay và nút **`Tải thêm lịch sử bán hàng →`**.
 
 #### 18. Màn hình 02 — `Nhập hàng` theo câu hỏi vốn trực diện (`/app/orders`)
 ![Orders Create Plan](docs/screenshots/full_website/18_orders_create_plan.png)
@@ -205,9 +210,10 @@ flowchart LR
 ![Product Detail Drawer](docs/screenshots/full_website/21_product_detail_drawer.png)
 - Bấm `"Xử lý hàng tồn"` trên `Bia Tiger thùng 24 lon 330ml` (`POS-BI01`, tồn `28 Thùng`, đủ bán `~65,3 ngày`, vốn tồn `9,1 triệu`) mở ngay ngăn kéo chi tiết với công cụ **Tính giá xả hàng** (`-10%`, giá bán mới, lãi gộp còn lại và ngưỡng hòa vốn gộp tối đa).
 
-#### 22. Ngăn kéo nổi `Trợ lý AI` theo ngữ cảnh (`CopilotDrawer`)
+#### 22. Ngăn kéo nổi `Trợ lý AI` theo ngữ cảnh (`CopilotDrawer` — Trả lời 0-LLM trong Sandbox)
 ![AI Assistant](docs/screenshots/full_website/22_ai_assistant.png)
-- Mở trực tiếp từ nút nổi **`Hỏi trợ lý AI`** ở mọi màn hình mà không làm mất trang đang xem: gắn sẵn chip ngữ cảnh (`Chi nhánh trung tâm`, `7 ngày`, `6.000.000đ`, `Ẩn giá vốn: Tắt`), 4 gợi ý câu hỏi theo đúng màn hình `Dự báo`, và dòng nguồn dữ liệu động **`Nguồn dữ liệu: Cửa hàng mẫu · Chi nhánh trung tâm`** (đã bỏ hoàn toàn dòng chữ cứng `KiotViet` và trùng lặp disclaimer).
+- Mở trực tiếp từ nút nổi **`Hỏi trợ lý AI`** ở mọi màn hình với lời chào đã hết lỗi cắt mép trên.
+- Trong chế độ Sandbox công khai, hệ thống gọi `POST /api/v1/copilot/public-demo-ask` (**0 gọi LLM, 0 ghi DB**, rate-limit `15/phút/IP`) và trả lời tức thì từ bộ tối ưu thực tế: ví dụ hỏi *"Nếu tuần này có 4 triệu thì nhập gì?"* trả chính xác **5 mặt hàng · tổng chi `3.964.000đ` · còn dư `36.000đ`**. Khi tạo tài khoản thật dùng thử 14 ngày, chủ tiệm được mở toàn bộ chế độ hỏi tự do & lưu quy tắc cửa hàng.
 
 ---
 
@@ -258,35 +264,32 @@ flowchart LR
 
 ## 5. Độ tin cậy Kỹ thuật, Kiểm thử & Trạng thái Production
 
-Kết quả xác minh thực tế cho bản **Product Simplification Phases 1–3 (`a323735`)**:
+Kết quả xác minh thực tế cho bản **Public Sandbox, Honest Social Proof & Short-History UX (`2bdc1e3`)** trên nền **Product Simplification Phases 1–3 (`a323735`)**:
 
 - **Frontend Typecheck & Production Build:**
   - `npm run typecheck` (`tsc --noEmit`): **exit code 0** (0 lỗi TypeScript).
-  - `npm run build` (`vite build`): **exit code 0** (`2.146 modules`, build sạch `dist/assets/index--1m2-auM.js` và `dist/assets/index-BsZXiPCB.css` trên cả local lẫn Docker EC2).
-- **Frontend Tests (Phase 1) & Backend Tests (Data Import V2):**
-  - Bộ test Phase 1 + M1 + M3 + IA/Shell (`phase1-product-simplification.test.tsx` cùng các suite shell/core/copilot): **14/14 passed** sau Phase 1. (Phase 2 & 3 tập trung tối ưu giao diện và xác minh bằng `typecheck` + `build` + QA trình duyệt theo yêu cầu).
-  - Backend API & Core (không thay đổi sau `c02996a`): **18/18 passed** ở bộ Data Import V2 và **5/5 passed** ở bộ preview/commit/rollback + PostgreSQL advisory lock.
+  - `npm run build` (`vite build`): **exit code 0** (`2.146 modules`, build sạch `dist/assets/index-BZxD_SM9.js` và `dist/assets/index-DtWwyjgl.css` trên cả local lẫn Docker EC2).
+- **Bảo mật Sandbox chỉ-xem ép ở Server (Local + Live Production HTTPS):**
+  - Xác minh thành công `POST /api/v1/auth/public-demo`, `GET /api/v1/dashboard/summary`, `POST /api/v1/orders/optimize`, `POST /api/v1/orders/compare-budgets`, và `POST /api/v1/copilot/public-demo-ask` (`mode="sandbox_cached"`, 0 gọi LLM, ngân sách 4 triệu trả `3.964.000đ` / dư `36.000đ`).
+  - Xác minh server chặn **HTTP `403` + `X-Error-Code: DEMO_READONLY`** trên các endpoint ghi (`POST /orders`, `PATCH /store`, `POST /copilot/ask`, `POST /copilot/ask/stream`, `POST /billing/orders`, `DELETE /datasets/demo`, `POST /support/tickets`), chặn `401` khi đăng nhập mật khẩu tài khoản `demo_guest`, đăng xuất độc lập giữa nhiều khách và rate-limit `429` theo IP.
 - **Production Live (`https://retailpilot.tutorhub.id.vn` / EC2 `16.179.1.156`):**
-  - Đã deploy commit `a323735` qua `deploy_to_ec2.ps1` (giữ nguyên PostgreSQL & `.env`), `retailpilot-app-1` và `retailpilot-db-1` đạt trạng thái **`healthy`**, log Uvicorn & `scheduler` sạch.
-  - Xác minh HTTPS trực tiếp: `GET /`, `/pricing`, `/login`, `/register`, `/help`, `/terms` đều trả **HTTP 200** với bundle mới `index--1m2-auM.js`; `GET /api/v1/health` trả **HTTP 200 `{"status":"ok"}`**.
-- **QA trình duyệt trên 25 ảnh chụp mới (`1280x840`):** **0 console error, 0 HTTP 5xx**.
+  - Đã deploy commit `2bdc1e3` qua `deploy_to_ec2.ps1` (giữ nguyên PostgreSQL & `.env`), `retailpilot-app-1` và `retailpilot-db-1` đạt trạng thái **`healthy`**, log Uvicorn & `scheduler` sạch.
+  - Xác minh trực tiếp trên production: `GET /`, `/demo`, `/showcase/dashboard.png` và `/api/v1/health` trả **HTTP 200** với bundle `index-BZxD_SM9.js`; kiểm thử trình duyệt trực tiếp trên `https://retailpilot.tutorhub.id.vn` ghi nhận **0 console error, 0 HTTP 5xx**.
 
 ---
 
 ## 6. Tổng kết các điểm UX/UI đã xử lý & Điểm tinh chỉnh nhỏ tiếp theo
 
-### Các điểm tồn đọng từ báo cáo trước đã được giải quyết trong `a323735`
-- **Đã xử lý — Copy Public, Auth, Pháp lý & Trợ giúp thiên về KiotViet:** Đã trung lập hóa toàn bộ `LandingPage`, `PricingPage`, `AuthPage`, `LegalPage`, `LegalModal`, `HelpCenterPage` và `PublicFooter` theo định vị đa nguồn POS & 4 câu hỏi cốt lõi.
-- **Đã xử lý — Copy Gói cước & Thanh toán:** Đã chuyển toàn bộ mô tả sang `1 cửa hàng (KiotViet hoặc Excel / CSV)` trên cả `/pricing` và `/app/checkout`.
-- **Đã xử lý — Gãy dòng mã số trên thẻ VietQR (Ảnh 29):** `Nội dung chuyển khoản` và `Số tài khoản` đã hiển thị trọn vẹn trên một dòng rõ ràng kèm nút `Chép`.
-- **Đã xử lý — Nhãn nguồn dữ liệu trong Trợ lý AI (Ảnh 22):** Hiển thị động theo nguồn thực tế (`Cửa hàng mẫu · Chi nhánh trung tâm` / `Sapo (Excel / CSV)` / `KiotViet`).
-- **Đã xử lý — Tràn ngang `DemoModeBanner` trên mobile `390px`:** Rút gọn thành 1 nút chính `Thêm dữ liệu →` + nút phụ `Thoát xem thử`.
+### Các điểm tồn đọng đã được giải quyết trọn vẹn trong `a323735` & `2bdc1e3`
+- **Đã xử lý — Lối vào xem thử không cần đăng ký (`/demo`):** Sandbox chỉ-xem dùng chung (7,5 tháng, cô lập, không PII) được ép ở server (`403 DEMO_READONLY`), rate-limit theo IP và Trợ lý AI 0-LLM, đặt làm CTA chính ngay trên Hero Landing & đầu thẻ `NoDatasetCard`.
+- **Đã xử lý — Bằng chứng xã hội trung thực trên Landing:** Bổ sung Showcase 4 ảnh chụp màn hình thật có chuyển tab kèm số liệu backtest kiểm chứng nội bộ minh bạch (không bịa đánh giá khách hàng).
+- **Đã xử lý — Trải nghiệm lịch sử ngắn `< 14 ngày` (Ảnh 17):** Ẩn hoàn toàn biểu đồ cột phẳng, đưa các khối dùng được ngay (`Sắp hết hàng`, `Việc cần làm hôm nay`, `Đề xuất nhập hàng`) lên đầu trang kèm thẻ tiến độ `"Hệ thống đang học dữ liệu · X/14 ngày"`.
+- **Đã xử lý — Lặp từ `"so với so với"` trên `HomePage` (Ảnh 15) & cắt mép lời chào `CopilotDrawer` (Ảnh 22):** Đã khắc phục triệt để và xác minh trực tiếp trên production.
+- **Đã xử lý — Copy đa nguồn POS, khung mã VietQR & mobile banner `390px`:** Toàn bộ trang công khai, thanh toán và banner mẫu đã trung lập hóa và hiển thị gọn gàng.
 
-### 3 điểm tinh chỉnh nhỏ phát hiện qua ảnh chụp mới (cho đợt polish tiếp theo)
-1. **Lặp từ `"so với so với"` trên dòng biến động dự báo (Ảnh 15, 17):** Trong `HomePage.tsx`, dòng phụ dưới doanh thu hiển thị `"Tăng 15,7% so với so với trung bình 3 tháng gần nhất"` do cả tiền tố giao diện lẫn chuỗi `baselineLabel` đều có cụm `"so với"`.
-2. **Sát mép tiêu đề chào mừng trong `CopilotDrawer` (Ảnh 22):** Ở chiều cao `840px`, dòng `"Bạn muốn kiểm tra điều gì hôm nay?"` nằm hơi sát mép dưới thanh chip ngữ cảnh của drawer; nên thêm một chút `pt-4` ở vùng cuộn chào mừng.
-3. **Bảng Đơn thanh toán Admin cuộn ngang ở `1280px` (Ảnh 31):** Thuộc phạm vi Admin Portal (không nằm trong đợt đơn giản hóa khách hàng Phase 1–3), có thể tối ưu độ rộng cột sau khi kết thúc kiểm thử khách hàng Phase 4.
+### Điểm tinh chỉnh nhỏ còn lại (Admin)
+1. **Bảng Đơn thanh toán Admin cuộn ngang ở `1280px` (Ảnh 31):** Thuộc phạm vi Admin Portal (không ảnh hưởng trải nghiệm chủ tiệm), có thể tối ưu độ rộng cột ở đợt cải tiến Admin sau.
 
 ---
 
-*Báo cáo tổng hợp đầy đủ 32 màn hình trên toàn bộ website RetailPilot AI — đồng bộ với commit `a323735` trên production ngày 27/11/2026.*
+*Báo cáo tổng hợp đầy đủ 33 màn hình trên toàn bộ website RetailPilot AI — đồng bộ với commit `2bdc1e3` trên production `https://retailpilot.tutorhub.id.vn` ngày 27/11/2026.*
