@@ -141,20 +141,37 @@ def _build_snapshot_dict(
             "short_history_fallback": False,
             "stock_date": None,
             "sales_through": None,
-            "inventory_confirmed": False,
-            "purchase_terms_confirmed": False,
-            "warnings": [],
-        }
+        "inventory_confirmed": False,
+        "purchase_terms_confirmed": False,
+        "warnings": [],
+        "coverage": {},
+        "forecast_readiness": {},
+    }
 
     overview = snap.overview_json or {}
     monthly_summary = list(overview.get("monthly_summary") or []) if isinstance(overview, dict) else []
     raw_date_max = overview.get("date_max")
     sales_through = raw_date_max if raw_date_max and raw_date_max != "—" else None
+    forecast_json = snap.forecast_json or {}
+    coverage_meta = (
+        dict(overview.get("coverage") or {})
+        if isinstance(overview, dict) and isinstance(overview.get("coverage"), dict)
+        else {}
+    )
+    readiness_meta = (
+        dict(forecast_json.get("readiness") or {})
+        if isinstance(forecast_json, dict) and isinstance(forecast_json.get("readiness"), dict)
+        else (
+            dict(overview.get("forecast_readiness") or {})
+            if isinstance(overview, dict) and isinstance(overview.get("forecast_readiness"), dict)
+            else {}
+        )
+    )
     return {
         "overview": overview,
         "monthly_summary": monthly_summary,
         "sku_summary": snap.sku_summary_json or [],
-        "forecast": snap.forecast_json or {},
+        "forecast": forecast_json,
         "stock_and_terms": snap.stock_and_terms_json or {},
         "short_history_fallback": bool(snap.short_history_fallback),
         "stock_date": upload.stock_date if upload else None,
@@ -162,6 +179,8 @@ def _build_snapshot_dict(
         "inventory_confirmed": bool(upload.inventory_confirmed) if upload else False,
         "purchase_terms_confirmed": bool(upload.purchase_terms_confirmed) if upload else False,
         "warnings": list(upload.warnings_json or []) if upload else [],
+        "coverage": coverage_meta,
+        "forecast_readiness": readiness_meta,
     }
 
 
@@ -332,12 +351,35 @@ def _build_chart_points(
     return points
 
 
+def _format_data_source_label(
+    *,
+    is_demo_mode: bool,
+    pos_source: str | None = None,
+    pos_connected: bool = False,
+) -> str:
+    if is_demo_mode:
+        return "Dữ liệu mẫu trải nghiệm"
+    if pos_connected:
+        return "Lịch sử hóa đơn KiotViet"
+    src = (pos_source or "").strip().lower()
+    mapping = {
+        "sapo": "Tệp Excel / CSV (Sapo)",
+        "misa": "Tệp Excel / CSV (MISA eShop)",
+        "sobanhang": "Tệp Excel / CSV (Sổ Bán Hàng)",
+        "ipos": "Tệp Excel / CSV (iPOS)",
+        "kiotviet": "Tệp Excel / CSV (xuất từ KiotViet)",
+    }
+    return mapping.get(src, "Tệp Excel / CSV tải lên")
+
+
 def _build_reliability(
     snapshot_dict: dict,
     horizon_days: int,
     *,
     analyzed_sku_count: int = 0,
     is_demo_mode: bool = False,
+    pos_source: str | None = None,
+    pos_connected: bool = False,
     updated_at: object | None = None,
 ) -> ForecastReliabilityOut:
     forecast = snapshot_dict.get("forecast") or {}
@@ -375,13 +417,60 @@ def _build_reliability(
         for name, cnt in sorted(model_counts.items(), key=lambda kv: (-kv[1], kv[0]))
     ]
 
-    if short_history or complete_months == 0:
+    coverage = snapshot_dict.get("coverage") or (
+        overview.get("coverage") if isinstance(overview, dict) else {}
+    ) or {}
+    readiness = (
+        snapshot_dict.get("forecast_readiness")
+        or (forecast.get("readiness") if isinstance(forecast, dict) else {})
+        or (overview.get("forecast_readiness") if isinstance(overview, dict) else {})
+        or {}
+    )
+    raw_obs_days = coverage.get("observed_sales_days")
+    if raw_obs_days is None:
+        raw_obs_days = readiness.get("observed_sales_days")
+    if raw_obs_days is None and isinstance(overview, dict):
+        raw_obs_days = overview.get("active_days")
+    observed_sales_days = int(raw_obs_days if raw_obs_days is not None else 0)
+    coverage_status = str(coverage.get("coverage_status") or "")
+    if not coverage_status:
+        if complete_months > 0:
+            coverage_status = "verified_complete" if pos_connected else "observed_span_complete"
+        elif observed_sales_days >= 14:
+            coverage_status = "partial"
+        else:
+            coverage_status = "insufficient"
+
+    ml_avail = bool(forecast.get("ml_available"))
+    readiness_status = str(readiness.get("readiness_status") or "")
+    readiness_label = str(readiness.get("readiness_label") or "")
+    if not readiness_status:
+        if observed_sales_days < 14 and (complete_months == 0 or coverage_status != "verified_complete"):
+            readiness_status = "insufficient"
+            readiness_label = "Chưa đủ lịch sử bán hàng"
+        elif complete_months == 0:
+            readiness_status = "short_history"
+            readiness_label = "Ước tính nhanh từ dữ liệu ngắn ngày"
+        elif complete_months >= 6 and ml_avail:
+            readiness_status = "full_model"
+            readiness_label = "Sẵn sàng dự báo đầy đủ đa tháng"
+        else:
+            readiness_status = "statistical_baseline"
+            readiness_label = "Dự báo theo trung bình các tháng gần đây"
+
+    if readiness_status == "insufficient" and complete_months == 0:
+        method_label = "Chưa đủ lịch sử bán hàng"
+        note = str(
+            readiness.get("readiness_reason")
+            or "Cửa hàng chưa có đủ 14 ngày bán hàng để ước tính ổn định. Vui lòng bổ sung thêm hóa đơn."
+        )
+    elif short_history or complete_months == 0:
         method_label = "Ước tính nhanh từ dữ liệu ngắn ngày"
         note = (
             "Chưa đủ 1 tháng hóa đơn đầy đủ nên hệ thống tạm tính theo tốc độ bán trung bình mỗi ngày. "
             "Khi có thêm hóa đơn, dự báo sẽ sát thực tế hơn."
         )
-    elif complete_months >= 6 or bool(forecast.get("ml_available")):
+    elif complete_months >= 6 or ml_avail:
         method_label = "Dự báo từ lịch sử bán hàng đa tháng"
         note = (
             f"Tổng hợp từ {complete_months} tháng hóa đơn đầy đủ, phân tích lịch sử bán hàng "
@@ -405,11 +494,19 @@ def _build_reliability(
         analyzed_sku_count=analyzed_sku_count,
         ml_sku_count=ml_sku_count,
         fallback_sku_count=fallback_sku_count,
-        data_source_label="Dữ liệu mẫu trải nghiệm" if is_demo_mode else "Lịch sử hóa đơn KiotViet",
+        data_source_label=_format_data_source_label(
+            is_demo_mode=is_demo_mode,
+            pos_source=pos_source,
+            pos_connected=pos_connected,
+        ),
         date_min=raw_date_min if raw_date_min and raw_date_min != "—" else None,
         date_max=raw_date_max if raw_date_max and raw_date_max != "—" else None,
         updated_at=updated_at,  # type: ignore[arg-type]
         model_breakdown=model_breakdown,
+        readiness_status=readiness_status,
+        readiness_label=readiness_label,
+        coverage_status=coverage_status,
+        observed_sales_days=observed_sales_days,
     )
 
 
@@ -1265,20 +1362,45 @@ def get_forecast(
     fast_movers.sort(key=lambda item: (-item.projected_revenue_vnd, -item.projected_qty, item.sku))
     slowing_items.sort(key=lambda item: (-item.capital_vnd, -item.days_of_cover, item.sku))
 
+    active_upload = (
+        db.scalar(
+            select(DatasetUpload).where(
+                DatasetUpload.id == store.active_upload_id,
+                DatasetUpload.store_id == store.id,
+            )
+        )
+        if store.active_upload_id is not None
+        else None
+    )
     pos_conn = (
         db.scalar(select(PosConnection).where(PosConnection.store_id == store.id))
         if not store.is_demo_mode
         else None
     )
-    updated_at = (pos_conn.last_synced_at if pos_conn and pos_conn.last_synced_at else None) or (
-        snap.created_at if snap else None
+    effective_pos_source = (
+        (active_upload.pos_source if active_upload else None)
+        or store.pos_source
+        or "excel"
     )
+    is_live_pos_connected = bool(
+        pos_conn is not None
+        and not pos_conn.use_test_mode
+        and bool(pos_conn.retailer_name or pos_conn.client_id_encrypted)
+        and effective_pos_source == (pos_conn.provider or "kiotviet")
+    )
+    updated_at = (
+        pos_conn.last_synced_at
+        if is_live_pos_connected and pos_conn and pos_conn.last_synced_at
+        else None
+    ) or (snap.created_at if snap else None)
 
     reliability = _build_reliability(
         snapshot_dict,
         effective_horizon,
         analyzed_sku_count=len(demand_items),
         is_demo_mode=bool(store.is_demo_mode),
+        pos_source=effective_pos_source,
+        pos_connected=is_live_pos_connected,
         updated_at=updated_at,
     )
     insights = _build_forecast_insights(

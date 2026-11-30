@@ -65,6 +65,7 @@ def create_access_token(
     expires_delta: timedelta | None = None,
     token_version: int = 0,
     session_id: str | None = None,
+    sandbox: bool = False,
 ) -> str:
     """Create a signed HS256 JWT access token for a user."""
     cfg = settings or get_settings()
@@ -80,6 +81,8 @@ def create_access_token(
         payload["store_id"] = store_id
     if session_id:
         payload["sid"] = str(session_id)
+    if sandbox:
+        payload["sbx"] = True
     return jwt.encode(payload, cfg.jwt_secret, algorithm=cfg.jwt_algorithm)
 
 

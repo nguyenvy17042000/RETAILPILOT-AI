@@ -27,33 +27,33 @@ import { setPreferredPlan, type PaidPlanCode } from "../lib/planIntent";
 const INCLUDED_FEATURES = [
   {
     icon: Link2,
-    title: "Kết nối KiotViet",
-    detail: "Tự động đồng bộ dữ liệu theo chi nhánh mỗi đêm.",
-  },
-  {
-    icon: SlidersHorizontal,
-    title: "Tối ưu vốn nhập hàng",
-    detail: "Gợi ý mặt hàng và số lượng vừa đúng ngân sách hiện có.",
-  },
-  {
-    icon: Package,
-    title: "Phân tích tồn kho",
-    detail: "Cảnh báo sớm hàng sắp hết và hàng tồn đọng vốn.",
+    title: "Kết nối KiotViet & Excel / CSV",
+    detail: "Đồng bộ tự động KiotViet hoặc nhập tệp từ Sapo, MISA, Sổ Bán Hàng, iPOS.",
   },
   {
     icon: BarChart3,
-    title: "Dự báo nhu cầu",
-    detail: "Lập kế hoạch nhập hàng cho khung 7, 14 hoặc 30 ngày.",
+    title: "Dự báo bán hàng",
+    detail: "Dự báo nhu cầu và doanh thu cho khung 7, 14 hoặc 30 ngày tới.",
+  },
+  {
+    icon: Package,
+    title: "Phát hiện hàng sắp hết & tồn nhiều",
+    detail: "Cảnh báo sớm hàng cần nhập gấp và hàng tồn lâu đang đọng vốn.",
+  },
+  {
+    icon: SlidersHorizontal,
+    title: "Gợi ý nhập hàng theo vốn",
+    detail: "Ưu tiên mặt hàng và số lượng phù hợp nhất với ngân sách bạn có.",
   },
   {
     icon: FileSpreadsheet,
-    title: "Tạo phiếu nhập KiotViet",
-    detail: "Đẩy phiếu nhập tạm lên KiotViet hoặc xuất Excel, PDF, Zalo.",
+    title: "Xuất & gửi đơn nhà cung cấp",
+    detail: "Xuất Excel, PDF, gửi Zalo hoặc tạo phiếu nhập tạm trên KiotViet.",
   },
   {
     icon: MessageSquare,
     title: "Trợ lý AI",
-    detail: "Hỏi đáp số liệu bán hàng và mô phỏng phương án chia vốn.",
+    detail: "Hỏi đáp nhanh về doanh số, hàng tồn và phương án chia vốn.",
   },
 ];
 
@@ -84,12 +84,12 @@ const PRICING_FAQS = [
   {
     question: "Tôi có thể chuyển từ gói tháng sang gói năm không?",
     answer:
-      "Có. Bạn có thể chuyển sang Gói năm ngay trong mục Cài đặt → Gói cước & hỗ trợ bất cứ lúc nào để áp dụng chu kỳ 12 tháng tiết kiệm hơn.",
+      "Có. Bạn có thể chuyển sang Gói năm ngay trong mục Cài đặt → Gói dịch vụ bất cứ lúc nào để áp dụng chu kỳ 12 tháng tiết kiệm hơn.",
   },
   {
     question: "Chính sách hoàn tiền sau khi thanh toán hoạt động ra sao?",
     answer:
-      "Bạn có thể gửi yêu cầu hoàn tiền trong vòng 14 ngày kể từ khi thanh toán thành công ngay tại mục Cài đặt → Gói cước & hỗ trợ → Lịch sử thanh toán.",
+      "Bạn có thể gửi yêu cầu hoàn tiền trong vòng 14 ngày kể từ khi thanh toán thành công ngay tại mục Cài đặt → Gói dịch vụ → Lịch sử thanh toán.",
   },
   {
     question: "Hết hạn sử dụng thì dữ liệu và đơn hàng cũ có bị mất không?",
@@ -107,6 +107,13 @@ function formatPlanAiQuotaLine(quota: number, suffix: string): string {
   return `${quota.toLocaleString("vi-VN")} lượt hỏi Trợ lý AI ${suffix}`;
 }
 
+function normalizeNeutralFeatureCopy(line: string): string {
+  return line
+    .replace(/cho\s+1\s+chi\s+nhánh\s+KiotViet/gi, "cho 1 cửa hàng (KiotViet hoặc Excel / CSV)")
+    .replace(/Đồng bộ dữ liệu KiotViet tự động mỗi đêm/gi, "Hỗ trợ đồng bộ KiotViet tự động & nhập tệp Excel / CSV")
+    .replace(/Hỗ trợ thiết lập kết nối KiotViet ban đầu/gi, "Hỗ trợ thiết lập dữ liệu cửa hàng ban đầu");
+}
+
 function resolvePlanFeatures(
   serverFeatures: string[] | undefined,
   quota: number,
@@ -117,7 +124,7 @@ function resolvePlanFeatures(
     return serverFeatures.map((line) => {
       const trimmed = line.trim();
       if (!QUOTA_LINE_REGEX.test(trimmed)) {
-        return line;
+        return normalizeNeutralFeatureCopy(line);
       }
       if (quota > 0) {
         const numMatch = trimmed.match(/^(\d[\d.,]*)/);
@@ -167,9 +174,9 @@ export function PricingPage() {
   };
 
   const trialFeatures = [
-    "Đầy đủ tính năng cốt lõi cho 1 chi nhánh",
+    "Đầy đủ tính năng dự báo & lập đơn cho 1 cửa hàng",
     formatPlanAiQuotaLine(trialAiQuota, "trong kỳ dùng thử"),
-    "Kết nối trực tiếp dữ liệu KiotViet",
+    "Hỗ trợ KiotViet & nhập tệp Excel / CSV",
     "Không cần thẻ thanh toán",
   ];
 
@@ -180,9 +187,9 @@ export function PricingPage() {
     monthlyAiQuota,
     monthlyQuotaLine,
     [
-      "Đầy đủ tính năng cho 1 chi nhánh KiotViet",
+      "Đầy đủ tính năng cho 1 cửa hàng",
       monthlyQuotaLine,
-      "Đồng bộ dữ liệu KiotViet tự động mỗi đêm",
+      "Hỗ trợ đồng bộ KiotViet tự động & nhập tệp Excel / CSV",
       "Gia hạn chủ động từng tháng",
     ]
   );
@@ -199,7 +206,7 @@ export function PricingPage() {
       yearlySavingsVnd > 0
         ? `Tiết kiệm ${formatVnd(yearlySavingsVnd)} (khoảng ${savingsPct}%) mỗi năm`
         : `Tiết kiệm khoảng ${savingsPct}% so với đóng từng tháng`,
-      "Hỗ trợ thiết lập kết nối KiotViet ban đầu",
+      "Hỗ trợ thiết lập dữ liệu cửa hàng ban đầu",
     ]
   );
 
@@ -410,8 +417,8 @@ export function PricingPage() {
                   Tất cả các gói đều bao gồm
                 </h2>
                 <p className="text-sm text-[#526058]">
-                  Trọn bộ tính năng phân tích tồn kho, tối ưu vốn và tạo phiếu nhập cho 1 chi nhánh
-                  KiotViet.
+                  Trọn bộ tính năng dự báo bán hàng, phân tích tồn kho và gợi ý nhập hàng theo vốn
+                  cho 1 cửa hàng.
                 </p>
               </div>
 
@@ -432,8 +439,8 @@ export function PricingPage() {
               </div>
 
               <p className="pt-4 border-t border-[#E3E7E4] text-xs text-[#526058] leading-relaxed">
-                Mỗi gói áp dụng cho 1 chi nhánh KiotViet. Giá dịch vụ chưa bao gồm phí sử dụng phần
-                mềm KiotViet của cửa hàng.
+                Mỗi gói áp dụng cho 1 cửa hàng (kết nối KiotViet hoặc nhập tệp Excel / CSV). Giá
+                dịch vụ chưa bao gồm phí phần mềm bán hàng bên thứ ba nếu có.
               </p>
             </section>
 
@@ -520,7 +527,7 @@ export function PricingPage() {
               </div>
 
               <p className="pt-4 border-t border-[#E3E7E4] text-sm text-[#526058] leading-relaxed">
-                Cần xem thêm hướng dẫn kết nối KiotViet hoặc câu hỏi chi tiết?{" "}
+                Cần xem thêm hướng dẫn thêm dữ liệu cửa hàng hoặc câu hỏi chi tiết?{" "}
                 <Link to="/help" className="font-semibold text-[#0F7B4F] hover:underline">
                   Mở Trung tâm trợ giúp →
                 </Link>

@@ -18,6 +18,8 @@ import openpyxl
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from src.spreadsheet_security import sanitize_spreadsheet_text
+
 from api.services.pos_sync_service import (
     DEFAULT_SUPPLIER_NAME,
     KIOTVIET_API_BASE,
@@ -123,13 +125,13 @@ def build_kiotviet_import_excel_bytes(items: list[dict[str, Any]]) -> bytes:
         qty = _positive_order_qty(item)
         if qty <= 0:
             continue
-        sku = str(item.get("sku") or "").strip()
+        sku = sanitize_spreadsheet_text(str(item.get("sku") or "").strip())
         if not sku:
             raise KiotVietPoValidationError(
                 "Thiếu mã hàng cho sản phẩm cần xuất file nhập hàng KiotViet."
             )
-        product_name = str(item.get("product_name") or "").strip() or sku
-        unit = str(item.get("unit") or "").strip() or "Cái"
+        product_name = sanitize_spreadsheet_text(str(item.get("product_name") or "").strip()) or sku
+        unit = sanitize_spreadsheet_text(str(item.get("unit") or "").strip()) or "Cái"
         unit_cost = int(round(_safe_float(item.get("purchase_unit_cost"), 0.0)))
         rows.append([sku, product_name, unit, qty, unit_cost, 0])
 

@@ -36,7 +36,7 @@ function inputToneClass(hasError: boolean): string {
 }
 
 export function AuthPage({ mode }: AuthPageProps) {
-  const { user, store, loading, login, register } = useAuth();
+  const { user, store, loading, isPublicSandbox, login, register } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const planFromUrl = parsePlanCode(searchParams.get("plan"));
@@ -82,7 +82,7 @@ export function AuthPage({ mode }: AuthPageProps) {
     });
   };
 
-  if (!loading && !submitting && user) {
+  if (!loading && !submitting && user && !isPublicSandbox) {
     const role = (user.role || "owner").toLowerCase();
     if (role === "admin") {
       return <Navigate to="/admin" replace />;
@@ -271,8 +271,8 @@ export function AuthPage({ mode }: AuthPageProps) {
             </h1>
             <p className="text-sm text-[#526058] leading-relaxed">
               {isRegister
-                ? "Dùng thử miễn phí 14 ngày đầy đủ tính năng cho 1 chi nhánh KiotViet."
-                : "Đăng nhập để theo dõi tồn kho KiotViet và lên đơn nhập hàng nhanh."}
+                ? "Dùng thử miễn phí 14 ngày đầy đủ tính năng cho cửa hàng của bạn — hỗ trợ KiotViet và tệp Excel / CSV."
+                : "Đăng nhập để xem dự báo bán hàng và lên đơn nhập hàng theo vốn."}
             </p>
           </div>
 
@@ -495,6 +495,12 @@ export function AuthPage({ mode }: AuthPageProps) {
                 </Link>
               </>
             )}
+          </p>
+          <p className="text-center text-xs text-[#526058] pt-1">
+            Chưa muốn tạo tài khoản?{" "}
+            <Link to="/demo" className="font-semibold text-[#0F7B4F] hover:underline">
+              Xem thử cửa hàng mẫu không cần đăng ký →
+            </Link>
           </p>
         </div>
       </main>

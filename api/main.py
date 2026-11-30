@@ -18,7 +18,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from sqlalchemy import select
 
-from api.auth import hash_password
+from api.auth import _extract_token, decode_access_token, hash_password
 from api.config import PROJECT_ROOT, Settings, get_settings
 from api.db import create_engine_and_session, init_db
 from api.models import User, utcnow
@@ -418,6 +418,66 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                     )
 
         req_path = request.url.path
+        # Server-enforced read-only guard & per-IP rate limiting for Public Sandbox Demo sessions
+        if request.method != "OPTIONS" and req_path.startswith("/api/v1/"):
+            raw_tok = _extract_token(request, cfg)
+            is_sandbox_req = False
+            if raw_tok:
+                try:
+                    tok_payload = decode_access_token(raw_tok, settings=cfg)
+                    is_sandbox_req = bool(tok_payload.get("sbx"))
+                except Exception:
+                    is_sandbox_req = False
+            if is_sandbox_req:
+                sandbox_write_allowlist = {
+                    "/api/v1/auth/public-demo",
+                    "/api/v1/auth/logout",
+                    "/api/v1/auth/login",
+                    "/api/v1/auth/register",
+                    "/api/v1/orders/optimize",
+                    "/api/v1/orders/compare-budgets",
+                    "/api/v1/copilot/public-demo-ask",
+                }
+                if (
+                    request.method in {"POST", "PUT", "PATCH", "DELETE"}
+                    and req_path not in sandbox_write_allowlist
+                ):
+                    return _apply_security_headers(
+                        JSONResponse(
+                            status_code=403,
+                            content={
+                                "detail": "Bạn đang ở chế độ xem thử chỉ-xem. Tạo tài khoản miễn phí 14 ngày để lưu dữ liệu và dùng cho cửa hàng của bạn.",
+                                "code": "DEMO_READONLY",
+                            },
+                            headers={"X-Error-Code": "DEMO_READONLY"},
+                        ),
+                        cfg,
+                    )
+                if cfg.auth_rate_limit_enabled:
+                    is_compute = req_path in {
+                        "/api/v1/orders/optimize",
+                        "/api/v1/orders/compare-budgets",
+                        "/api/v1/copilot/public-demo-ask",
+                    }
+                    sbx_decision = check_rate_limit(
+                        request,
+                        bucket="sandbox_compute" if is_compute else "sandbox_read",
+                        subject=extract_client_ip(request),
+                        limit=30 if is_compute else 120,
+                        window_seconds=60,
+                    )
+                    if not sbx_decision.allowed:
+                        return _apply_security_headers(
+                            JSONResponse(
+                                status_code=429,
+                                content={
+                                    "detail": "Phiên xem thử đang gửi quá nhiều yêu cầu. Vui lòng đợi ít giây hoặc tạo tài khoản miễn phí."
+                                },
+                                headers=sbx_decision.to_headers(include_retry_after=True),
+                            ),
+                            cfg,
+                        )
+
         if (
             request.method != "OPTIONS"
             and req_path.startswith("/api/v1/")

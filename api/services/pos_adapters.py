@@ -7,8 +7,10 @@ import io
 import itertools
 from pathlib import Path
 import re
+import time
 from typing import Any, Literal
 import unicodedata
+import zipfile
 
 from fastapi import HTTPException, status
 import openpyxl
@@ -16,9 +18,26 @@ import pandas as pd
 
 from src.cleaner import _match_canonical_column
 from src.config import CANONICAL_COLUMN_ALIASES
+from src.spreadsheet_security import sanitize_spreadsheet_cell
 
 
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024
+MAX_XLSX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
+MAX_XLSX_ZIP_ENTRIES = 200
+MAX_XLSX_COMPRESSION_RATIO = 100.0
+MAX_TABULAR_ROWS = 250_000
+MAX_PARSE_SECONDS = 30.0
+
+_XLSX_MAGIC_PREFIXES = (b"PK\x03\x04", b"PK\x05\x06")
+_CSV_BINARY_PREFIXES = (
+    b"PK\x03\x04",
+    b"%PDF",
+    b"\x89PNG",
+    b"\xff\xd8\xff",
+    b"MZ",
+    b"\x7fELF",
+    b"\xd0\xcf\x11\xe0",
+)
 LEGACY_XLS_ERROR_MESSAGE = (
     "Định dạng .xls cũ chưa được hỗ trợ. "
     "Hãy mở file bằng Excel → Lưu dưới dạng .xlsx rồi tải lại."
@@ -45,6 +64,16 @@ class HeaderInspectResult:
     missing_fields: list[str]
     required_field_labels: dict[str, str]
     needs_mapping: bool
+
+
+@dataclass
+class NormalizedFileResult:
+    """Normalized workbook payload alongside mapped and stripped column metadata."""
+
+    filename: str
+    content: bytes
+    mapped_columns: list[str]
+    dropped_columns: list[str]
 
 
 _SALES_REQUIRED = (
@@ -96,10 +125,12 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
     "sales": {
         "Ngày bán": (
             "ngày bán",
+            "ngày bán hàng",
             "ngày giao dịch",
             "thời gian",
             "ngày tạo đơn",
             "ngày chứng từ",
+            "ngày lập",
             "ngày hóa đơn",
             "ngày ghi nhận",
             "ngày hoàn thành",
@@ -117,6 +148,7 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
         "Mã hóa đơn": (
             "mã hóa đơn",
             "số hóa đơn",
+            "số phiếu",
             "mã đơn hàng",
             "mã chứng từ",
             "số chứng từ",
@@ -152,6 +184,7 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
             "tên sản phẩm",
             "mặt hàng",
             "tên hàng hóa",
+            "tên hàng hóa, dịch vụ",
             "tên phiên bản",
             "tên món",
             "product_name",
@@ -172,6 +205,7 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
         "Số lượng": (
             "số lượng",
             "sl bán",
+            "sl xuất",
             "sl",
             "số lượng bán",
             "quantity",
@@ -183,6 +217,8 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
             "thành tiền (vnd)",
             "doanh thu",
             "tổng tiền",
+            "tổng thanh toán",
+            "tiền hàng",
             "thành tiền sau ck",
             "thành tiền hàng",
             "tổng tiền hàng",
@@ -198,6 +234,7 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
             "giá vốn (vnd)",
             "giá vốn/đv (vnd)",
             "đơn giá vốn",
+            "giá trị vốn",
             "giá nhập",
             "giá vốn/đơn vị",
             "chi phí vốn",
@@ -236,10 +273,14 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
             "có thể bán",
             "tồn kho",
             "tồn cuối",
+            "tồn cuối kỳ",
+            "tồn thực tế",
             "tồn kho hiện tại",
             "tồn kho đầu kỳ",
             "sl tồn",
+            "sl tồn cuối",
             "số lượng tồn",
+            "số lượng tồn kho",
             "stock",
             "available stock",
             "on hand",
@@ -257,6 +298,7 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
             "chi nhánh",
             "tên chi nhánh",
             "cửa hàng",
+            "kho hàng",
             "kho",
             "branch",
         ),
@@ -298,8 +340,10 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
             "giá nhập hiện tại",
             "giá nhập hiện tại (vnd/đvt)",
             "giá báo hiện tại",
+            "giá nhập chuẩn",
             "giá nhập",
             "đơn giá nhập",
+            "đơn giá mua",
             "giá mua",
             "purchase price",
             "unit cost",
@@ -309,6 +353,7 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
             "số đvt mỗi kiện",
             "số đơn vị mỗi kiện",
             "quy cách",
+            "quy cách đóng gói",
             "đóng gói",
             "hệ số quy đổi",
             "pack size",
@@ -326,6 +371,7 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
         ),
         "Nhà cung cấp": (
             "nhà cung cấp",
+            "tên nhà cung cấp",
             "mã nhà cung cấp",
             "tên ncc",
             "npp",
@@ -337,6 +383,7 @@ _COMMON_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
             "thời gian giao (ngày)",
             "thời gian giao",
             "thời gian giao hàng",
+            "số ngày giao hàng",
             "số ngày giao",
             "lead time",
             "lead days",
@@ -400,8 +447,49 @@ _POS_PRIORITY_ALIASES: dict[str, dict[str, dict[str, tuple[str, ...]]]] = {
             "Có thể bán": ("tồn cuối", "sl tồn", "tồn kho", "có thể bán"),
         },
     },
+    "misa": {
+        "sales": {
+            "Ngày bán": ("ngày chứng từ", "ngày hóa đơn", "ngày lập", "ngày bán hàng", "ngày bán"),
+            "Mã hóa đơn": ("số chứng từ", "số hóa đơn", "số phiếu", "mã hóa đơn"),
+            "Mã hàng": ("mã hàng hóa", "mã hàng", "mã sku", "mã sản phẩm"),
+            "Tên hàng": ("tên hàng hóa", "tên hàng hóa, dịch vụ", "tên hàng", "tên sản phẩm"),
+            "ĐVT": ("đơn vị tính", "đvt", "đơn vị"),
+            "Số lượng": ("số lượng", "sl xuất", "sl bán"),
+            "Thành tiền": ("thành tiền", "tiền hàng", "tổng thanh toán", "doanh thu"),
+            "Giá vốn": ("giá vốn", "đơn giá vốn", "giá trị vốn"),
+        },
+        "stock": {
+            "Mã hàng": ("mã hàng hóa", "mã hàng", "mã sku"),
+            "ĐVT": ("đơn vị tính", "đvt", "đơn vị"),
+            "Có thể bán": ("số lượng tồn kho", "số lượng tồn", "tồn cuối kỳ", "tồn kho", "có thể bán"),
+        },
+        "terms": {
+            "Mã hàng": ("mã hàng hóa", "mã hàng", "mã sku"),
+            "ĐVT": ("đơn vị tính", "đvt", "đơn vị"),
+            "Giá nhập hiện tại": ("đơn giá mua", "đơn giá nhập", "giá nhập", "giá nhập hiện tại"),
+            "Nhà cung cấp": ("tên nhà cung cấp", "nhà cung cấp", "mã nhà cung cấp"),
+        },
+    },
+    "sobanhang": {
+        "sales": {
+            "Ngày bán": ("ngày tạo đơn", "ngày bán", "ngày lập", "thời gian"),
+            "Mã hóa đơn": ("mã đơn hàng", "mã đơn", "mã hóa đơn", "số hóa đơn"),
+            "Mã hàng": ("mã sản phẩm", "mã hàng", "sku", "mã sku"),
+            "Tên hàng": ("tên sản phẩm", "tên hàng", "tên hàng hóa"),
+            "ĐVT": ("đơn vị", "đơn vị tính", "đvt"),
+            "Số lượng": ("số lượng", "sl bán", "sl"),
+            "Thành tiền": ("tổng thanh toán", "thành tiền", "tổng tiền", "doanh thu"),
+            "Giá vốn": ("giá vốn", "giá nhập"),
+        },
+        "stock": {
+            "Mã hàng": ("mã sản phẩm", "mã hàng", "sku"),
+            "ĐVT": ("đơn vị", "đơn vị tính", "đvt"),
+            "Có thể bán": ("tồn kho", "tồn thực tế", "số lượng tồn", "có thể bán"),
+        },
+    },
     "excel": {},
     "standard": {},
+    "other": {},
 }
 
 # Non-required auxiliary columns that src/cleaner.py and src/planning_inputs.py recognize cleanly.
@@ -425,6 +513,27 @@ _AUXILIARY_ALIASES: dict[str, dict[str, tuple[str, ...]]] = {
         "Chiết khấu": ("chiết khấu", "chiet khau", "tiền chiết khấu", "tien chiet khau", "giảm giá", "giam gia", "discount"),
         "Chiết khấu (%)": ("chiết khấu (%)", "chiet khau (%)", "% chiết khấu", "tỷ lệ chiết khấu", "discount_pct", "discount_rate"),
         "Thuế VAT": ("thuế vat", "thue vat", "tiền thuế", "tien thue", "thuế", "thue", "vat", "tax"),
+        "Trạng thái": (
+            "trạng thái",
+            "trạng thái hóa đơn",
+            "trạng thái đơn hàng",
+            "tình trạng",
+            "tình trạng đơn",
+            "trạng thái chứng từ",
+            "status",
+            "order status",
+            "invoice status",
+            "trang thai",
+        ),
+        "Loại giao dịch": (
+            "loại giao dịch",
+            "loại chứng từ",
+            "loại hóa đơn",
+            "loại phiếu",
+            "transaction type",
+            "document type",
+            "voucher type",
+        ),
     },
     "stock": {
         "Tên hàng": ("tên hàng", "tên sản phẩm", "mặt hàng", "tên hàng hóa"),
@@ -468,12 +577,115 @@ def _norm_header(text: str) -> str:
     return re.sub(r"\s+", " ", cleaned.strip().casefold())
 
 
-def validate_upload_file(filename: str, content: bytes) -> None:
-    """Validate uploaded POS file extension and 20MB size limit."""
+def _validate_xlsx_archive(
+    safe_name: str,
+    content: bytes,
+    *,
+    max_uncompressed_bytes: int = MAX_XLSX_UNCOMPRESSED_BYTES,
+    max_zip_entries: int = MAX_XLSX_ZIP_ENTRIES,
+    max_compression_ratio: float = MAX_XLSX_COMPRESSION_RATIO,
+) -> None:
+    """Validate magic bytes, ZIP archive safety (anti ZIP-bomb/traversal), OOXML structure, and XXE."""
+    if not any(content.startswith(sig) for sig in _XLSX_MAGIC_PREFIXES):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"File '{safe_name}' không đúng định dạng bảng tính Excel (.xlsx) hợp lệ.",
+        )
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(content), mode="r") as zf:
+            infos = zf.infolist()
+            if not infos:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"File Excel '{safe_name}' bị rỗng hoặc hỏng cấu trúc.",
+                )
+            if len(infos) > max_zip_entries:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="File Excel chứa quá nhiều thành phần nội bộ (vượt giới hạn an toàn).",
+                )
+
+            norm_names: set[str] = set()
+            total_uncompressed = 0
+            for info in infos:
+                raw_entry = info.filename.replace("\\", "/")
+                if raw_entry.startswith("/") or ".." in Path(raw_entry).parts:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail="File Excel chứa đường dẫn nội bộ không hợp lệ.",
+                    )
+                norm_names.add(raw_entry)
+                total_uncompressed += max(0, int(info.file_size))
+
+            if "[Content_Types].xml" not in norm_names or not any(
+                n.startswith("xl/") and n.lower().endswith(".xml") for n in norm_names
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail=f"File '{safe_name}' không phải tệp Excel (.xlsx) hợp lệ.",
+                )
+
+            if total_uncompressed > max_uncompressed_bytes:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                    detail="Dung lượng giải nén của file Excel vượt quá giới hạn an toàn.",
+                )
+
+            if total_uncompressed > 10 * 1024 * 1024:
+                ratio = total_uncompressed / max(1, len(content))
+                if ratio > max_compression_ratio:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail="File Excel có tỷ lệ nén bất thường (vượt giới hạn an toàn).",
+                    )
+
+            for info in infos:
+                entry_low = info.filename.replace("\\", "/").lower()
+                if not entry_low.endswith((".xml", ".rels")):
+                    continue
+                if info.file_size > 10 * 1024 * 1024:
+                    continue
+                with zf.open(info, "r") as member:
+                    head_low = member.read(65_536).lower()
+                if b"<!entity" in head_low or b"<!doctype" in head_low:
+                    raise HTTPException(
+                        status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                        detail="File Excel chứa cấu trúc XML không an toàn.",
+                    )
+    except HTTPException:
+        raise
+    except zipfile.BadZipFile as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Không thể đọc file Excel '{safe_name}'. Vui lòng kiểm tra định dạng .xlsx hợp lệ.",
+        ) from exc
+
+
+def _validate_csv_bytes(safe_name: str, content: bytes) -> None:
+    """Reject binary payloads masquerading as CSV files."""
+    head = content[:8192]
+    if any(content.startswith(sig) for sig in _CSV_BINARY_PREFIXES) or b"\x00" in head:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"File CSV '{safe_name}' không hợp lệ (chứa dữ liệu nhị phân).",
+        )
+
+
+def validate_upload_file(
+    filename: str,
+    content: bytes,
+    *,
+    max_upload_bytes: int = MAX_UPLOAD_BYTES,
+    max_uncompressed_bytes: int = MAX_XLSX_UNCOMPRESSED_BYTES,
+    max_zip_entries: int = MAX_XLSX_ZIP_ENTRIES,
+    max_compression_ratio: float = MAX_XLSX_COMPRESSION_RATIO,
+) -> None:
+    """Validate uploaded POS file extension, size, archive integrity, and binary safety."""
     safe_name = sanitize_filename(filename)
     ext = Path(safe_name).suffix.lower()
 
-    if len(content) > MAX_UPLOAD_BYTES:
+    if len(content) > max_upload_bytes:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="Dung lượng file vượt quá giới hạn 20MB mỗi tệp.",
@@ -496,6 +708,17 @@ def validate_upload_file(filename: str, content: bytes) -> None:
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail=f"File '{safe_name}' đang bị rỗng.",
         )
+
+    if ext == ".xlsx":
+        _validate_xlsx_archive(
+            safe_name,
+            content,
+            max_uncompressed_bytes=max_uncompressed_bytes,
+            max_zip_entries=max_zip_entries,
+            max_compression_ratio=max_compression_ratio,
+        )
+    else:
+        _validate_csv_bytes(safe_name, content)
 
 
 def _validate_kind(kind: str) -> Literal["sales", "stock", "terms"]:
@@ -595,12 +818,42 @@ def _infer_csv_delimiter(non_empty_lines: list[str], kind: str, pos_source: str)
     return best_delim
 
 
+def _bounded_row_collect(
+    row_iter: Any,
+    *,
+    safe_name: str,
+    max_rows: int | None,
+    max_tabular_rows: int = MAX_TABULAR_ROWS,
+    max_parse_seconds: float = MAX_PARSE_SECONDS,
+) -> list[list[Any]]:
+    started = time.monotonic()
+    rows: list[list[Any]] = []
+    cap = max_rows if max_rows is not None else max_tabular_rows
+    for idx, row in enumerate(row_iter, start=1):
+        if idx % 2000 == 0 and (time.monotonic() - started) > max_parse_seconds:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"File '{safe_name}' mất quá nhiều thời gian để đọc. Vui lòng chia nhỏ tệp và thử lại.",
+            )
+        if max_rows is None and idx > cap:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=f"File '{safe_name}' vượt quá giới hạn {max_tabular_rows:,} dòng xử lý an toàn.",
+            )
+        rows.append(list(row))
+        if max_rows is not None and idx >= max_rows:
+            break
+    return rows
+
+
 def _read_csv_rows(
     safe_name: str,
     content: bytes,
     kind: Literal["sales", "stock", "terms"],
     pos_source: str,
     max_rows: int | None = None,
+    max_tabular_rows: int = MAX_TABULAR_ROWS,
+    max_parse_seconds: float = MAX_PARSE_SECONDS,
 ) -> list[list[Any]]:
     text = _decode_csv_text(safe_name, content)
     non_empty_lines = _first_non_empty_lines(text, limit=15)
@@ -609,8 +862,15 @@ def _read_csv_rows(
     delimiter = _infer_csv_delimiter(non_empty_lines, kind, pos_source)
     try:
         reader = csv.reader(io.StringIO(text), delimiter=delimiter)
-        row_iter = itertools.islice(reader, max_rows) if max_rows is not None else reader
-        return [list(row) for row in row_iter]
+        return _bounded_row_collect(
+            reader,
+            safe_name=safe_name,
+            max_rows=max_rows,
+            max_tabular_rows=max_tabular_rows,
+            max_parse_seconds=max_parse_seconds,
+        )
+    except HTTPException:
+        raise
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -622,6 +882,8 @@ def _read_xlsx_rows(
     safe_name: str,
     content: bytes,
     max_rows: int | None = None,
+    max_tabular_rows: int = MAX_TABULAR_ROWS,
+    max_parse_seconds: float = MAX_PARSE_SECONDS,
 ) -> list[list[Any]]:
     try:
         wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True, read_only=True)
@@ -635,9 +897,13 @@ def _read_xlsx_rows(
         sheet_name = next((s for s in preferred if s in wb.sheetnames), wb.sheetnames[0])
         ws = wb[sheet_name]
         row_iter = ws.iter_rows(values_only=True)
-        if max_rows is not None:
-            row_iter = itertools.islice(row_iter, max_rows)
-        return [list(row) for row in row_iter]
+        return _bounded_row_collect(
+            row_iter,
+            safe_name=safe_name,
+            max_rows=max_rows,
+            max_tabular_rows=max_tabular_rows,
+            max_parse_seconds=max_parse_seconds,
+        )
     finally:
         wb.close()
 
@@ -837,18 +1103,33 @@ def inspect_file_headers(
     )
 
 
-def _cell_for_xlsx(value: Any) -> Any:
+_STRICT_TEXT_HEADERS: set[str] = {
+    "Mã hóa đơn",
+    "Mã hàng",
+    "Tên hàng",
+    "ĐVT",
+    "Chi nhánh",
+    "Mã giao dịch",
+    "Trạng thái",
+    "Loại giao dịch",
+    "Nhà cung cấp",
+}
+
+
+def _cell_for_xlsx(value: Any, *, preserve_numbers: bool = True) -> Any:
     if value is None:
         return None
     if isinstance(value, str):
         stripped = value.strip()
-        return stripped if stripped != "" else None
+        if stripped == "":
+            return None
+        return sanitize_spreadsheet_cell(stripped, preserve_numbers=preserve_numbers)
     try:
         if pd.isna(value):
             return None
     except (TypeError, ValueError):
         pass
-    return value
+    return sanitize_spreadsheet_cell(value, preserve_numbers=preserve_numbers)
 
 
 _TARGET_TO_ENGINE_KEY: dict[str, dict[str, str]] = {
@@ -867,6 +1148,8 @@ _TARGET_TO_ENGINE_KEY: dict[str, dict[str, str]] = {
         "Chiết khấu": "discount",
         "Chiết khấu (%)": "discount_pct",
         "Thuế VAT": "tax",
+        "Trạng thái": "status",
+        "Loại giao dịch": "tx_type",
     },
     "stock": {
         "Mã hàng": "sku",
@@ -931,14 +1214,14 @@ def _mapped_collision_sets(
     return blocked_norms, mapped_engine_keys
 
 
-def normalize_pos_file(
+def normalize_pos_file_with_metadata(
     filename: str,
     content: bytes,
     kind: Literal["sales", "stock", "terms"],
     pos_source: str = "kiotviet",
     column_mapping: dict[str, str] | None = None,
-) -> tuple[str, bytes]:
-    """Normalize POS columns to canonical Vietnamese headers and emit clean .xlsx bytes."""
+) -> NormalizedFileResult:
+    """Normalize POS columns to strict canonical allowlist headers and emit clean .xlsx bytes."""
     norm_kind = _validate_kind(kind)
     validate_upload_file(filename, content)
     safe_name = sanitize_filename(filename)
@@ -954,46 +1237,62 @@ def normalize_pos_file(
         if src_col:
             col_rename[src_col] = target
 
-    # Place mapped canonical columns first in deterministic canonical order, and drop any
-    # unmapped column whose header collides with aliases of an already-mapped target.
+    # Strict PII allowlist: keep ONLY canonical & auxiliary business columns, strip all
+    # unmapped columns (customer names, phones, addresses, tax IDs, free-text notes).
     canonical_order = (
         *_KIND_CONFIG[norm_kind]["required"],
         *_KIND_CONFIG[norm_kind]["optional"],
         *_AUXILIARY_ALIASES[norm_kind].keys(),
     )
     order_rank = {target: idx for idx, target in enumerate(canonical_order)}
-    mapped_pairs = sorted(
+    selected_pairs = sorted(
         ((idx, col_rename[src_col]) for idx, src_col in enumerate(columns) if src_col in col_rename),
         key=lambda item: (order_rank.get(item[1], len(order_rank)), item[0]),
     )
+    dropped_columns = [src_col for src_col in columns if src_col not in col_rename]
 
-    blocked_norms, mapped_engine_keys = _mapped_collision_sets(
-        norm_kind, set(col_rename.values()), norm_pos
-    )
-    unmapped_pairs: list[tuple[int, str]] = []
-    for idx, src_col in enumerate(columns):
-        if src_col in col_rename:
-            continue
-        if _norm_header(src_col) in blocked_norms:
-            continue
-        if norm_kind == "sales" and _match_canonical_column(src_col) in mapped_engine_keys:
-            continue
-        unmapped_pairs.append((idx, src_col))
-
-    selected_pairs = [*mapped_pairs, *unmapped_pairs]
     keep_indices = [idx for idx, _ in selected_pairs]
     out_headers = [header for _, header in selected_pairs]
+    preserve_flags = [header not in _STRICT_TEXT_HEADERS for header in out_headers]
 
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = _SHEET_NAMES[norm_kind]
     ws.append(out_headers)
     for row in data_rows:
-        ws.append([_cell_for_xlsx(row[i]) for i in keep_indices])
+        ws.append(
+            [
+                _cell_for_xlsx(row[i], preserve_numbers=preserve_num)
+                for i, preserve_num in zip(keep_indices, preserve_flags)
+            ]
+        )
 
     buf = io.BytesIO()
     wb.save(buf)
     wb.close()
 
     out_name = f"{Path(safe_name).stem}.xlsx"
-    return out_name, buf.getvalue()
+    return NormalizedFileResult(
+        filename=out_name,
+        content=buf.getvalue(),
+        mapped_columns=out_headers,
+        dropped_columns=dropped_columns,
+    )
+
+
+def normalize_pos_file(
+    filename: str,
+    content: bytes,
+    kind: Literal["sales", "stock", "terms"],
+    pos_source: str = "kiotviet",
+    column_mapping: dict[str, str] | None = None,
+) -> tuple[str, bytes]:
+    """Normalize POS columns to canonical Vietnamese headers and emit clean .xlsx bytes."""
+    res = normalize_pos_file_with_metadata(
+        filename,
+        content,
+        kind,
+        pos_source=pos_source,
+        column_mapping=column_mapping,
+    )
+    return res.filename, res.content

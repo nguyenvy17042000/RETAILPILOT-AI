@@ -638,7 +638,7 @@ function BudgetSimulationCard({
           horizonDays: validHorizon,
           itemOverrides,
           sourceNote: isShocked
-            ? `Số lượng lấy từ kịch bản giả định (${shockLabel}), tính thành tiền theo giá KiotViet hiện tại.`
+            ? `Số lượng lấy từ kịch bản giả định (${shockLabel}), tính thành tiền theo giá nhập hiện tại của cửa hàng.`
             : null,
         },
         "/app/orders"
@@ -648,9 +648,7 @@ function BudgetSimulationCard({
 
     onTriggerCta({
       type: "apply_budget",
-      label: isShocked
-        ? "Áp dụng số lượng sang bản nháp"
-        : "Áp dụng vào phương án nhập hàng",
+      label: isShocked ? "Áp dụng số lượng vào đơn nhập" : "Áp dụng vào đơn nhập",
       path: "/app/orders",
       budget_vnd: simData.budget_vnd,
       horizon_days: simData.horizon_days,
@@ -688,7 +686,7 @@ function BudgetSimulationCard({
                 {simData.shock_summary || "Kịch bản giả định (giá/sức mua thay đổi)"}
               </p>
               <p className="text-[11.5px] text-[#9A4A0B]/90">
-                Khi áp dụng sang bản nháp đơn nhập, hệ thống giữ nguyên số lượng mô phỏng và tính lại thành tiền theo giá KiotViet hiện tại.
+                Khi áp dụng sang bản nháp đơn nhập, hệ thống giữ nguyên số lượng mô phỏng và tính lại thành tiền theo giá nhập hiện tại của cửa hàng.
               </p>
             </div>
           </div>
@@ -893,14 +891,12 @@ function BudgetSimulationCard({
             className="w-full min-h-[40px] px-4 rounded-[9px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-60 text-[#FFFFFF] text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
           >
             <span>
-              {isShocked
-                ? "Áp dụng số lượng sang bản nháp"
-                : "Áp dụng vào phương án nhập hàng"}
+              {isShocked ? "Áp dụng số lượng vào đơn nhập" : "Áp dụng vào đơn nhập"}
             </span>
             <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
           </button>
           <p className="text-[11px] text-[#6E7B73] text-center leading-snug">
-            Phương án chỉ được đưa vào bản nháp để bạn rà soát, chưa tạo phiếu nhập KiotViet.
+            Chưa đặt hàng. Bạn vẫn có thể kiểm tra và chỉnh sửa.
           </p>
         </div>
       </div>
@@ -929,7 +925,7 @@ function RevenueChartCard({ data }: { data: RevenueChartData }) {
               : `Doanh thu ${data.months_count} tháng gần đây`}
           </p>
           {data.sales_through && (
-            <p className="text-[11px] text-[#6E7B73] tnum">Dữ liệu KiotViet đến {data.sales_through}</p>
+            <p className="text-[11px] text-[#6E7B73] tnum">Dữ liệu bán hàng đến {data.sales_through}</p>
           )}
         </div>
         {(data.projected_revenue_vnd !== null || data.total_revenue_vnd !== null) && (

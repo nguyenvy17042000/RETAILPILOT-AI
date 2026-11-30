@@ -1,10 +1,11 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  Bell,
   BookOpen,
   CheckCircle2,
   ChevronDown,
   CreditCard,
-  Home,
+  FileSpreadsheet,
   LifeBuoy,
   Link2,
   LogOut,
@@ -16,30 +17,30 @@ import {
   ShoppingCart,
   Sparkles,
   Store,
+  TrendingUp,
   User,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 
-import { ApiError, apiRequest, type PosSyncRunResponse } from "../lib/api";
+import { ApiError, apiRequest, formatPosSourceLabel, type PosSyncRunResponse } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { computeDataFreshness } from "../lib/dataFreshness";
 import { useNotify } from "../lib/notifications";
+import { useWorkspace } from "../lib/workspace";
+import { CopilotDrawer } from "./CopilotDrawer";
 import { DemoModeBanner } from "./DemoModeBanner";
 import { NotificationBell } from "./NotificationBell";
 import { PaywallModal } from "./PaywallModal";
 import { SystemAnnouncementBanner } from "./SystemAnnouncementBanner";
 
 const PRIMARY_NAV_ITEMS = [
-  { label: "Tổng quan", to: "/app", icon: Home, end: true },
+  { label: "Dự báo", to: "/app", icon: TrendingUp, end: true },
   { label: "Nhập hàng", to: "/app/orders", icon: ShoppingCart, end: false },
   { label: "Hàng hóa", to: "/app/products", icon: Package, end: false },
 ] as const;
 
-const MOBILE_NAV_ITEMS = [
-  ...PRIMARY_NAV_ITEMS,
-  { label: "Trợ lý AI", to: "/app/assistant", icon: Sparkles, end: false },
-  { label: "Cài đặt", to: "/app/settings", icon: Settings, end: false },
-] as const;
+const MOBILE_NAV_ITEMS = PRIMARY_NAV_ITEMS;
 
 const SYNC_INVALIDATE_KEYS = [
   ["dashboard-summary"],
@@ -47,6 +48,7 @@ const SYNC_INVALIDATE_KEYS = [
   ["forecast"],
   ["orders-optimize"],
   ["orders-list"],
+  ["dataset-history"],
   ["pos-sync-config"],
 ] as const;
 
@@ -88,7 +90,9 @@ export interface AppShellProps {
 }
 
 export function AppShell({ children }: AppShellProps) {
-  const { user, store, subscription, isExpired, isPendingActivation, logout, refreshMe } = useAuth();
+  const { user, store, subscription, isExpired, isPendingActivation, isPublicSandbox, logout, refreshMe } =
+    useAuth();
+  const { copilotOpen, setCopilotOpen } = useWorkspace();
   const notify = useNotify();
   const queryClient = useQueryClient();
   const [paywallOpen, setPaywallOpen] = useState(false);
@@ -98,7 +102,9 @@ export function AppShell({ children }: AppShellProps) {
   const mobileAccountMenuRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const location = useLocation();
-  const isAssistantPath = location.pathname.startsWith("/app/assistant");
+  const isAssistantPath =
+    location.pathname.startsWith("/app/assistant") || location.pathname.startsWith("/app/copilot");
+  const isOrdersPath = location.pathname.startsWith("/app/orders");
   const isSettingsPath = location.pathname.startsWith("/app/settings");
   const activeAccountSection = (() => {
     if (!isSettingsPath) {
@@ -107,17 +113,23 @@ export function AppShell({ children }: AppShellProps) {
     const raw = new URLSearchParams(location.search).get("section")?.trim().toLowerCase();
     if (
       raw === "profile" ||
+      raw === "account" ||
       raw === "security" ||
       raw === "sessions" ||
-      raw === "danger" ||
+      raw === "danger"
+    ) {
+      return "account";
+    }
+    if (
       raw === "store" ||
+      raw === "notifications" ||
       raw === "kiotviet" ||
       raw === "quality" ||
       raw === "billing" ||
       raw === "ai" ||
       raw === "support"
     ) {
-      return raw;
+      return raw === "quality" ? "kiotviet" : raw;
     }
     if (raw === "settings") {
       return "ai";
@@ -129,6 +141,9 @@ export function AppShell({ children }: AppShellProps) {
   const isDemoMode = Boolean(store?.is_demo_mode);
   const posSummary = store?.pos_sync_summary ?? null;
   const isKiotVietConnected = Boolean(posSummary?.connected);
+  const hasManualDataset = Boolean(store?.active_upload_id) && !isDemoMode && !isKiotVietConnected;
+  const manualSourceLabel = formatPosSourceLabel(store?.pos_source, false);
+  const freshness = computeDataFreshness(store);
   const isSyncError = (posSummary?.last_sync_status || "").toLowerCase() === "failed";
   const syncMeta = formatSyncTimestamp(posSummary?.last_synced_at);
 
@@ -253,38 +268,44 @@ export function AppShell({ children }: AppShellProps) {
 
   const accountMenuItems = [
     {
-      section: "profile" as const,
-      label: "Tài khoản & bảo mật",
-      to: "/app/settings?section=profile",
-      icon: User,
-    },
-    {
-      section: "store" as const,
-      label: "Cài đặt cửa hàng",
-      to: "/app/settings?section=store",
-      icon: Settings,
-    },
-    {
       section: "kiotviet" as const,
-      label: "Kết nối & dữ liệu KiotViet",
+      label: "Dữ liệu cửa hàng",
       to: "/app/settings?section=kiotviet",
       icon: Link2,
     },
     {
-      section: "billing" as const,
-      label: "Gói cước & thanh toán",
-      to: "/app/settings?section=billing",
-      icon: CreditCard,
+      section: "store" as const,
+      label: "Cửa hàng",
+      to: "/app/settings?section=store",
+      icon: Settings,
+    },
+    {
+      section: "notifications" as const,
+      label: "Thông báo",
+      to: "/app/settings?section=notifications",
+      icon: Bell,
     },
     {
       section: "ai" as const,
-      label: "Trợ lý AI & bảo mật",
+      label: "Trợ lý AI",
       to: "/app/settings?section=ai",
       icon: ShieldCheck,
     },
     {
+      section: "account" as const,
+      label: "Tài khoản & bảo mật",
+      to: "/app/settings?section=account",
+      icon: User,
+    },
+    {
+      section: "billing" as const,
+      label: "Gói dịch vụ",
+      to: "/app/settings?section=billing",
+      icon: CreditCard,
+    },
+    {
       section: "support" as const,
-      label: "Yêu cầu hỗ trợ",
+      label: "Trợ giúp",
       to: "/app/settings?section=support",
       icon: LifeBuoy,
     },
@@ -319,7 +340,9 @@ export function AppShell({ children }: AppShellProps) {
                   ? isSyncError
                     ? "text-[#C0362C]"
                     : "text-[#0F7B4F]"
-                  : "text-[#6E7B73]"
+                  : hasManualDataset
+                    ? "text-[#0F7B4F]"
+                    : "text-[#6E7B73]"
               }`}
               strokeWidth={1.9}
               aria-hidden="true"
@@ -330,14 +353,18 @@ export function AppShell({ children }: AppShellProps) {
                   ? isSyncError
                     ? "text-[#C0362C]"
                     : "text-[#0F7B4F]"
-                  : "text-[#526058]"
+                  : hasManualDataset
+                    ? "text-[#0F7B4F]"
+                    : "text-[#526058]"
               }`}
             >
               {isKiotVietConnected
                 ? isSyncError
                   ? "KiotViet gặp lỗi đồng bộ"
                   : "Đã kết nối KiotViet"
-                : "Chưa kết nối KiotViet"}
+                : hasManualDataset
+                  ? `Nguồn: ${manualSourceLabel}`
+                  : "Chưa có dữ liệu cửa hàng"}
             </span>
           </div>
         )}
@@ -368,37 +395,57 @@ export function AppShell({ children }: AppShellProps) {
       </div>
 
       <div className="p-1.5 space-y-0.5">
-        {accountMenuItems.map(({ section, label, to, icon: Icon }) => {
-          const isSectionActive =
-            activeAccountSection === section ||
-            (section === "profile" &&
-              (activeAccountSection === "security" ||
-                activeAccountSection === "sessions" ||
-                activeAccountSection === "danger")) ||
-            (section === "kiotviet" && activeAccountSection === "quality");
-          return (
+        {isPublicSandbox ? (
+          <>
+            <p className="px-3 py-1.5 text-xs text-[#526058] leading-relaxed">
+              Bạn đang xem thử cửa hàng mẫu (chế độ chỉ xem). Tạo tài khoản miễn phí để dùng dữ liệu
+              cửa hàng của bạn.
+            </p>
             <Link
-              key={section}
-              to={to}
+              to="/register"
               role="menuitem"
               onClick={() => setOpenAccountMenu(null)}
-              className={`w-full min-h-[36px] px-3 rounded-[8px] text-sm flex items-center gap-2.5 transition-colors ${
-                isSectionActive
-                  ? "bg-[#EBF4EF] text-[#0F7B4F] font-semibold"
-                  : "hover:bg-[#F6F7F6] text-[#111C16] font-normal"
-              }`}
+              className="w-full min-h-[38px] px-3 rounded-[8px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] font-semibold text-sm flex items-center justify-center transition-colors"
             >
-              <Icon
-                className={`w-4 h-4 shrink-0 ${
-                  isSectionActive ? "text-[#0F7B4F]" : "text-[#526058]"
-                }`}
-                strokeWidth={1.6}
-                aria-hidden="true"
-              />
-              <span>{label}</span>
+              Dùng thử miễn phí 14 ngày
             </Link>
-          );
-        })}
+            <Link
+              to="/login"
+              role="menuitem"
+              onClick={() => setOpenAccountMenu(null)}
+              className="w-full min-h-[36px] px-3 rounded-[8px] hover:bg-[#F6F7F6] text-[#111C16] font-medium text-sm flex items-center gap-2.5 transition-colors"
+            >
+              <User className="w-4 h-4 shrink-0 text-[#526058]" strokeWidth={1.6} aria-hidden="true" />
+              <span>Đăng nhập tài khoản có sẵn</span>
+            </Link>
+          </>
+        ) : (
+          accountMenuItems.map(({ section, label, to, icon: Icon }) => {
+            const isSectionActive = activeAccountSection === section;
+            return (
+              <Link
+                key={section}
+                to={to}
+                role="menuitem"
+                onClick={() => setOpenAccountMenu(null)}
+                className={`w-full min-h-[36px] px-3 rounded-[8px] text-sm flex items-center gap-2.5 transition-colors ${
+                  isSectionActive
+                    ? "bg-[#EBF4EF] text-[#0F7B4F] font-semibold"
+                    : "hover:bg-[#F6F7F6] text-[#111C16] font-normal"
+                }`}
+              >
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    isSectionActive ? "text-[#0F7B4F]" : "text-[#526058]"
+                  }`}
+                  strokeWidth={1.6}
+                  aria-hidden="true"
+                />
+                <span>{label}</span>
+              </Link>
+            );
+          })
+        )}
 
         <Link
           to="/help"
@@ -415,11 +462,18 @@ export function AppShell({ children }: AppShellProps) {
         <button
           type="button"
           role="menuitem"
-          onClick={() => void handleLogout()}
+          onClick={() => {
+            if (isPublicSandbox) {
+              setOpenAccountMenu(null);
+              void logout().then(() => navigate("/", { replace: true }));
+            } else {
+              void handleLogout();
+            }
+          }}
           className="w-full min-h-[36px] px-3 rounded-[8px] hover:bg-[#FEF2F2] text-sm font-medium text-[#C0362C] flex items-center gap-2.5 transition-colors cursor-pointer"
         >
           <LogOut className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-          <span>Đăng xuất</span>
+          <span>{isPublicSandbox ? "Thoát chế độ xem thử" : "Đăng xuất"}</span>
         </button>
       </div>
     </div>
@@ -462,21 +516,8 @@ export function AppShell({ children }: AppShellProps) {
             ))}
           </nav>
 
-          {/* Compact Right Utilities: Dedicated AI Workspace Button + KiotViet Status + Store Dropdown */}
+          {/* Compact Right Utilities: Data Source Status + Notification Bell + Store Account Menu */}
           <div className="flex items-center gap-2 shrink-0">
-            <NavLink
-              to="/app/assistant"
-              className={({ isActive }) =>
-                `min-h-[36px] px-3.5 rounded-[9px] border inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-semibold whitespace-nowrap shrink-0 transition-colors duration-150 ${
-                  isActive
-                    ? "border-[#0F7B4F] bg-[#0F7B4F] text-[#FFFFFF]"
-                    : "border-[#C6DFD2] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F]"
-                }`
-              }
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-              <span>Trợ lý AI</span>
-            </NavLink>
             {store && isKiotVietConnected ? (
               isStaff ? (
                 <span
@@ -525,17 +566,40 @@ export function AppShell({ children }: AppShellProps) {
                   </span>
                 </button>
               )
+            ) : store && hasManualDataset ? (
+              isStaff ? (
+                <span className="min-h-[36px] px-3 rounded-[8px] border border-[#D4E6DC] bg-[#EBF4EF] text-[#0F7B4F] text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5">
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                  <span>{manualSourceLabel}</span>
+                </span>
+              ) : (
+                <Link
+                  to="/app/connect?tab=upload"
+                  title={`${freshness.sourceLabel} · ${freshness.ageLabel} — Bấm để cập nhật dữ liệu`}
+                  className={`min-h-[36px] px-3 rounded-[8px] border text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors duration-150 ${
+                    freshness.isStaleAlert
+                      ? "border-[#EFE0C4] bg-[#FFFBF2] hover:bg-[#FEF6E6] text-[#9A4A0B]"
+                      : "border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-[#0F7B4F]"
+                  }`}
+                >
+                  {freshness.isStaleAlert && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#B45309] shrink-0" aria-hidden="true" />
+                  )}
+                  <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                  <span>{manualSourceLabel} · Cập nhật</span>
+                </Link>
+              )
             ) : store && !isDemoMode ? (
               isStaff ? (
                 <span className="min-h-[36px] px-3 rounded-[8px] border border-[#E3E7E4] bg-[#F6F7F6] text-[#526058] text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center">
-                  Chưa kết nối KiotViet
+                  Chưa có dữ liệu
                 </span>
               ) : (
                 <Link
                   to="/app/connect"
                   className="min-h-[36px] px-3 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-[#0F7B4F] text-xs font-semibold whitespace-nowrap shrink-0 inline-flex items-center transition-colors duration-150"
                 >
-                  Kết nối KiotViet →
+                  Thêm dữ liệu →
                 </Link>
               )
             ) : null}
@@ -632,13 +696,29 @@ export function AppShell({ children }: AppShellProps) {
                 <span>{isSyncError ? "Lỗi" : syncMeta?.shortLabel || "Đồng bộ"}</span>
               </button>
             )
+          ) : store && hasManualDataset ? (
+            isStaff ? (
+              <span className="min-h-[34px] px-2 rounded-[8px] border border-[#D4E6DC] bg-[#EBF4EF] text-[#0F7B4F] text-[11px] font-medium inline-flex items-center gap-1">
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                <span>Excel/CSV</span>
+              </span>
+            ) : (
+              <Link
+                to="/app/connect?tab=upload"
+                aria-label="Cập nhật tệp dữ liệu Excel hoặc CSV"
+                className="min-h-[34px] px-2 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] text-[#0F7B4F] text-[11px] font-semibold whitespace-nowrap inline-flex items-center gap-1"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                <span>Cập nhật tệp</span>
+              </Link>
+            )
           ) : store && !isStaff && !isDemoMode ? (
             <Link
               to="/app/connect"
-              aria-label="Kết nối gian hàng KiotViet"
+              aria-label="Thêm dữ liệu cửa hàng"
               className="min-h-[34px] px-2 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] text-[#0F7B4F] text-[11px] font-semibold whitespace-nowrap inline-flex items-center"
             >
-              KiotViet →
+              Thêm dữ liệu →
             </Link>
           ) : null}
           {isExpired && (
@@ -697,19 +777,19 @@ export function AppShell({ children }: AppShellProps) {
         </main>
       </div>
 
-      {/* Mobile Fixed 5-Tab Bottom Bar (< 1024px) */}
+      {/* Mobile Fixed 3-Tab Bottom Bar (< 1024px) */}
       <nav
         aria-label="Điều hướng dưới cùng"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#FFFFFF] border-t border-[#E3E7E4]"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-3">
           {MOBILE_NAV_ITEMS.map(({ label, to, icon: Icon, end }) => (
             <NavLink
               key={to}
               to={to}
               end={end}
               className={({ isActive }) =>
-                `min-h-[56px] py-2 px-0.5 flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors duration-150 ${
+                `min-h-[56px] py-2 px-1 flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors duration-150 ${
                   isActive ? "text-[#0F7B4F] font-semibold" : "text-[#526058]"
                 }`
               }
@@ -720,6 +800,26 @@ export function AppShell({ children }: AppShellProps) {
           ))}
         </div>
       </nav>
+
+      {/* Global Contextual AI Assistant Floating Button */}
+      {!isAssistantPath && !copilotOpen && (
+        <button
+          type="button"
+          onClick={() => setCopilotOpen(true)}
+          aria-label="Hỏi trợ lý AI"
+          aria-expanded={copilotOpen}
+          aria-controls="copilot-drawer-slot"
+          className={`fixed right-4 lg:right-6 z-40 min-h-[44px] px-4 rounded-full bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-[13.5px] font-semibold shadow-[0_10px_28px_rgba(15,123,79,0.28)] inline-flex items-center gap-2 transition-all duration-150 cursor-pointer ${
+            isOrdersPath ? "bottom-[142px] lg:bottom-[88px]" : "bottom-[72px] lg:bottom-6"
+          }`}
+        >
+          <Sparkles className="w-4 h-4 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+          <span>Hỏi trợ lý AI</span>
+        </button>
+      )}
+
+      {/* Contextual AI Copilot Drawer mounted across all workspace routes */}
+      <CopilotDrawer />
 
       {/* Persistent Paywall Modal listening to HTTP 402 & manual open */}
       <PaywallModal open={paywallOpen} onClose={() => setPaywallOpen(false)} />

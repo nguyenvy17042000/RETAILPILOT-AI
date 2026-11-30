@@ -401,7 +401,7 @@ describe("Task 5 & Tab 5: KiotViet Hub, SyncDiagnosticsCard, Order History, Sett
     });
 
     const settingsAside = screen.getByLabelText("Điều hướng cài đặt tài khoản");
-    expect(within(settingsAside).getByRole("button", { name: "Kết nối KiotViet" })).toBeInTheDocument();
+    expect(within(settingsAside).getByRole("button", { name: "Nguồn dữ liệu" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Nạp dữ liệu" })).not.toBeInTheDocument();
 
     // Zero manual file uploads, zero Sapo/iPOS/test-mode checkboxes anywhere

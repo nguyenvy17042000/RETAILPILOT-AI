@@ -53,6 +53,7 @@ from api.models import (
 )
 from api.schemas import (
     DEFAULT_STORE_NAME,
+    ActiveDatasetSummaryOut,
     AuthMeResponse,
     AuthResponse,
     ChangeEmailConfirmRequest,
@@ -170,7 +171,34 @@ def _serialize_store_out(db: Session, store: Store) -> StoreOut:
         last_synced_at=as_utc(conn.last_synced_at) if conn is not None else None,
         last_sync_status=conn.last_sync_status if conn is not None else None,
     )
-    return StoreOut.model_validate(store).model_copy(update={"pos_sync_summary": summary})
+    active_ds_summary: ActiveDatasetSummaryOut | None = None
+    if store.active_upload_id is not None and not bool(store.is_demo_mode):
+        active_upload = db.scalar(
+            select(DatasetUpload).where(
+                DatasetUpload.id == store.active_upload_id,
+                DatasetUpload.store_id == store.id,
+            )
+        )
+        if active_upload is not None and not bool(active_upload.is_demo):
+            active_ds_summary = ActiveDatasetSummaryOut(
+                upload_id=active_upload.id,
+                pos_source=active_upload.pos_source,
+                import_mode=active_upload.import_mode,
+                update_scope=active_upload.update_scope,
+                branch=active_upload.branch,
+                stock_date=active_upload.stock_date,
+                sales_coverage_start=active_upload.sales_coverage_start,
+                sales_coverage_end=active_upload.sales_coverage_end,
+                coverage_status=active_upload.coverage_status,
+                readiness_status=active_upload.readiness_status,
+                created_at=as_utc(active_upload.created_at) or utcnow(),
+            )
+    return StoreOut.model_validate(store).model_copy(
+        update={
+            "pos_sync_summary": summary,
+            "active_dataset_summary": active_ds_summary,
+        }
+    )
 
 
 def _load_store_and_subscription(db: Session, user: User) -> tuple[Store, Subscription]:
@@ -878,7 +906,11 @@ def login(
     )
 
     user = db.scalar(select(User).where(User.identifier == payload.identifier))
-    if user is None or getattr(user, "deleted_at", None) is not None:
+    if (
+        user is None
+        or getattr(user, "deleted_at", None) is not None
+        or (getattr(user, "role", "") or "").strip().lower() == "demo_guest"
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Sai tài khoản hoặc mật khẩu.",
@@ -1041,6 +1073,44 @@ def login(
     )
 
 
+@router.post("/public-demo", response_model=AuthResponse)
+def enter_public_demo_sandbox(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
+    """Issue a stateless, server-enforced read-only JWT cookie for the shared 7.5-month demo store."""
+    settings = get_app_settings(request)
+    client_ip = extract_client_ip(request)
+    enforce_rate_limit(
+        request,
+        bucket="public_demo_enter",
+        subject=client_ip,
+        limit=20,
+        window_seconds=60,
+        detail="Bạn mở chế độ xem thử quá nhanh. Vui lòng thử lại sau ít giây.",
+    )
+    from api.services.public_sandbox import ensure_public_sandbox_workspace
+
+    user, store, subscription = ensure_public_sandbox_workspace(db, settings)
+    token = create_access_token(
+        user.id,
+        settings=settings,
+        store_id=store.id,
+        expires_delta=timedelta(hours=4),
+        token_version=int(getattr(user, "token_version", 0) or 0),
+        session_id=None,
+        sandbox=True,
+    )
+    _set_session_cookie(response, token, settings)
+    return AuthResponse(
+        access_token=token,
+        user=UserOut.model_validate(user),
+        store=_serialize_store_out(db, store),
+        subscription=SubscriptionOut.from_model(subscription),
+    )
+
+
 @router.post("/logout", response_model=LogoutResponse)
 def logout(
     request: Request,
@@ -1053,6 +1123,9 @@ def logout(
     if raw_token:
         try:
             payload = decode_access_token(raw_token, settings=settings)
+            if payload.get("sbx"):
+                _clear_session_cookie(response, settings)
+                return LogoutResponse()
             uid = int(payload.get("sub") or 0)
             if uid > 0:
                 user = db.scalar(select(User).where(User.id == uid))

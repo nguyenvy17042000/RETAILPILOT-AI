@@ -100,6 +100,13 @@ function formatCountdown(totalSeconds: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+function normalizeCheckoutFeatureCopy(line: string): string {
+  return line
+    .replace(/cho\s+1\s+chi\s+nhánh\s+KiotViet/gi, "cho 1 cửa hàng (KiotViet hoặc Excel / CSV)")
+    .replace(/Đồng bộ dữ liệu KiotViet tự động mỗi đêm/gi, "Hỗ trợ đồng bộ KiotViet tự động & nhập tệp Excel / CSV")
+    .replace(/Hỗ trợ thiết lập kết nối KiotViet ban đầu/gi, "Hỗ trợ thiết lập dữ liệu cửa hàng ban đầu");
+}
+
 function getOrderTypeSummary(order: PaymentOrderOut): {
   badge: string;
   explanation: string;
@@ -459,7 +466,7 @@ export function CheckoutPage() {
               to="/app"
               className="min-h-[40px] px-4 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center transition-colors"
             >
-              Về Tổng quan
+              Về Dự báo
             </Link>
           }
         />
@@ -583,7 +590,7 @@ export function CheckoutPage() {
             className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-[#526058] hover:text-[#0F7B4F] transition-colors"
           >
             <ArrowLeft className="w-4 h-4" strokeWidth={1.7} aria-hidden="true" />
-            <span>Gói cước & thanh toán</span>
+            <span>Gói dịch vụ</span>
           </Link>
           <h1 className="text-2xl sm:text-[26px] font-semibold tracking-[-0.02em] text-[#111C16] leading-tight">
             Thanh toán gói dịch vụ
@@ -608,8 +615,8 @@ export function CheckoutPage() {
             <div className="space-y-0.5">
               <h2 className="text-base font-semibold text-[#111C16]">1. Chọn gói dịch vụ</h2>
               <p className="text-xs sm:text-sm text-[#526058]">
-                Mỗi gói bao gồm đầy đủ tính năng dự báo nhu cầu, tối ưu nhập hàng và Trợ lý AI cho 1
-                chi nhánh KiotViet.
+                Mỗi gói bao gồm đầy đủ tính năng dự báo bán hàng, gợi ý nhập hàng theo vốn và Trợ
+                lý AI cho 1 cửa hàng (KiotViet hoặc Excel / CSV).
               </p>
             </div>
 
@@ -729,7 +736,7 @@ export function CheckoutPage() {
                                 strokeWidth={1.9}
                                 aria-hidden="true"
                               />
-                              <span>{feat}</span>
+                              <span>{normalizeCheckoutFeatureCopy(feat)}</span>
                             </li>
                           ))}
                         </ul>
@@ -1075,9 +1082,9 @@ export function CheckoutPage() {
                 <>
                   {/* Active VietQR Block */}
                   <div className="rounded-[12px] bg-[#F6F7F6] border border-[#E3E7E4] p-4 sm:p-5 space-y-4">
-                    <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+                    <div className="flex flex-col xl:flex-row xl:items-center gap-5">
                       {displayOrder.qr_svg_data_uri && (
-                        <div className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] p-3 flex flex-col items-center gap-2 shrink-0 self-center sm:self-auto">
+                        <div className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] p-3 flex flex-col items-center gap-2 shrink-0 self-center xl:self-auto">
                           <img
                             src={displayOrder.qr_svg_data_uri}
                             alt={`Mã VietQR cho đơn ${displayOrder.order_code}`}
@@ -1108,10 +1115,10 @@ export function CheckoutPage() {
                           </span>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
                           <span className="text-[#526058] shrink-0">Số tài khoản</span>
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-semibold text-[#111C16] tnum font-mono break-all select-all">
+                            <span className="font-semibold text-[#111C16] tnum font-mono whitespace-nowrap select-all">
                               {displayOrder.account_no}
                             </span>
                             <button
@@ -1143,10 +1150,10 @@ export function CheckoutPage() {
                           </span>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E3E7E4]">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#E3E7E4]">
                           <span className="text-[#526058] shrink-0">Số tiền</span>
                           <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-semibold text-[#0F7B4F] tnum">
+                            <span className="font-semibold text-[#0F7B4F] tnum whitespace-nowrap">
                               {formatVnd(displayOrder.amount_vnd)}
                             </span>
                             <button
@@ -1175,10 +1182,10 @@ export function CheckoutPage() {
                           </div>
                         </div>
 
-                        <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#E3E7E4]">
-                          <span className="text-[#526058] shrink-0">Nội dung CK</span>
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="font-semibold text-[#0F7B4F] tnum font-mono break-all select-all">
+                        <div className="pt-2 border-t border-[#E3E7E4] space-y-1.5">
+                          <span className="block text-xs text-[#526058]">Nội dung chuyển khoản</span>
+                          <div className="rounded-[9px] bg-[#FFFFFF] border border-[#D4E6DC] px-3 py-2 flex items-center justify-between gap-2">
+                            <span className="font-semibold text-[#0F7B4F] tnum font-mono text-[13px] whitespace-nowrap overflow-x-auto select-all">
                               {displayOrder.transfer_content}
                             </span>
                             <button
@@ -1190,7 +1197,7 @@ export function CheckoutPage() {
                                   "nội dung chuyển khoản"
                                 )
                               }
-                              className="min-h-[32px] px-2.5 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-xs font-semibold text-[#0F7B4F] inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
+                              className="min-h-[30px] px-2.5 rounded-[7px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] text-xs font-semibold text-[#0F7B4F] inline-flex items-center gap-1 shrink-0 transition-colors cursor-pointer"
                             >
                               {copiedField === "memo" ? (
                                 <>

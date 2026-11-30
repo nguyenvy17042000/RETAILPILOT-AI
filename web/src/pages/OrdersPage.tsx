@@ -4,6 +4,8 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  Download,
   FileSpreadsheet,
   FileText,
   Info,
@@ -141,20 +143,38 @@ type PendingRecalcAction =
 
 const PAGE_SIZE_STEP = 30;
 
-const PRESET_CARDS: readonly {
-  mode: "saving" | "balanced" | "strong";
-  label: string;
-}[] = [
-  { mode: "saving", label: "Tiết kiệm" },
-  { mode: "balanced", label: "Cân bằng" },
-  { mode: "strong", label: "Mở rộng" },
+const QUICK_BUDGET_PICKS: readonly { label: string; amountVnd: number }[] = [
+  { label: "3 triệu", amountVnd: 3_000_000 },
+  { label: "5 triệu", amountVnd: 5_000_000 },
+  { label: "10 triệu", amountVnd: 10_000_000 },
 ];
 
-const RISK_LABELS: Record<RiskLevel, string> = {
-  conservative: "An toàn",
-  expected: "Cân bằng",
-  optimistic: "Mở rộng",
-};
+function readLastOrderBudget(storeId?: number | null): number | null {
+  if (!storeId || typeof window === "undefined") {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(`rp_last_order_budget_${storeId}`);
+    if (!raw) {
+      return null;
+    }
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.round(parsed) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLastOrderBudget(storeId: number | null | undefined, amountVnd: number): void {
+  if (!storeId || !Number.isFinite(amountVnd) || amountVnd <= 0 || typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.localStorage.setItem(`rp_last_order_budget_${storeId}`, String(Math.round(amountVnd)));
+  } catch {
+    // Ignore storage quota / privacy mode errors
+  }
+}
 
 function formatApprovalStamp(stamp?: string | null): string {
   const cleaned = (stamp || "").trim();
@@ -684,7 +704,7 @@ function normalizeSourceNote(note?: string | null): string | null {
 }
 
 export function OrdersPage() {
-  const { user, store, loading: authLoading, isExpired, refreshMe } = useAuth();
+  const { user, store, loading: authLoading, isExpired, isPublicSandbox, refreshMe } = useAuth();
   const isStaff = user?.role === "staff";
   const isKiotVietConnected = Boolean(store?.pos_sync_summary?.connected);
   const {
@@ -775,13 +795,20 @@ export function OrdersPage() {
         ? Math.round(draftBudgetVnd)
         : null;
 
+  const rememberedHabitBudget = useMemo(
+    () => readLastOrderBudget(store?.id) ?? (store?.default_budget_vnd && store.default_budget_vnd > 0 ? Math.round(store.default_budget_vnd) : null),
+    [store?.id, store?.default_budget_vnd]
+  );
+
+  const initialSeedBudget = initialHandoffBudget ?? rememberedHabitBudget;
+
   const [step, setStep] = useState<1 | 2>(1);
   const [presetMode, setPresetMode] = useState<PresetMode>(() =>
-    initialHandoffBudget !== null ? "custom" : "balanced"
+    initialSeedBudget !== null ? "custom" : "balanced"
   );
-  const [customBudgetVnd, setCustomBudgetVnd] = useState<number | null>(() => initialHandoffBudget);
+  const [customBudgetVnd, setCustomBudgetVnd] = useState<number | null>(() => initialSeedBudget);
   const [budgetInput, setBudgetInput] = useState<string>(() =>
-    initialHandoffBudget !== null ? initialHandoffBudget.toLocaleString("vi-VN") : ""
+    initialSeedBudget !== null ? initialSeedBudget.toLocaleString("vi-VN") : ""
   );
   const [budgetError, setBudgetError] = useState<string | null>(null);
   const [copilotBudgetAppliedVnd, setCopilotBudgetAppliedVnd] = useState<number | null>(
@@ -792,6 +819,31 @@ export function OrdersPage() {
   );
   const [riskLevel, setRiskLevel] = useState<RiskLevel>(() => getStoredRiskLevel(store?.id));
   const [compareModalOpen, setCompareModalOpen] = useState(false);
+  const [showExtraFilters, setShowExtraFilters] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!exportMenuOpen) {
+      return;
+    }
+    const handleOutside = (event: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    window.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      window.removeEventListener("keydown", handleKey);
+    };
+  }, [exportMenuOpen]);
 
   useEffect(() => {
     setRiskLevel(getStoredRiskLevel(store?.id));
@@ -1472,6 +1524,8 @@ export function OrdersPage() {
       setBudgetError(null);
       setPresetMode("custom");
       setCustomBudgetVnd(action.budgetVnd);
+      setBudgetInput(Math.round(action.budgetVnd).toLocaleString("vi-VN"));
+      writeLastOrderBudget(store?.id, action.budgetVnd);
       setCopilotBudgetAppliedVnd(null);
       setManualOverrides({});
       setHandoffSourceNote(null);
@@ -1510,15 +1564,18 @@ export function OrdersPage() {
     requestRecalc({ kind: "horizon", horizon: nextDays });
   };
 
-  const handleSelectPreset = (mode: "saving" | "balanced" | "strong") => {
+  const handleQuickPickBudget = (amountVnd: number) => {
     if (isExpired) {
-      triggerPaywall("Gói dùng thử đã hết hạn. Vui lòng nâng cấp để tối ưu đơn nhập hàng.");
+      triggerPaywall("Gói dùng thử đã hết hạn. Vui lòng nâng cấp để tính lại đơn nhập hàng.");
       return;
     }
-    if (presetMode === mode) {
-      return;
-    }
-    requestRecalc({ kind: "preset", mode });
+    setBudgetInput(amountVnd.toLocaleString("vi-VN"));
+    setBudgetError(null);
+    requestRecalc({
+      kind: "custom_budget",
+      budgetVnd: amountVnd,
+      saveDefault: false,
+    });
   };
 
   const handleCustomBudgetSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -2181,11 +2238,11 @@ export function OrdersPage() {
             </h1>
             <p className="text-sm text-[#526058]">
               {activeTab === "history"
-                ? "Theo dõi đơn nhập đã lưu, trạng thái phiếu tạm KiotViet và xuất phiếu nhà cung cấp"
-                : "Chọn vốn, rà soát số lượng và chốt đơn theo nhà cung cấp"}
+                ? "Theo dõi đơn nhập đã lưu và xuất phiếu gửi nhà cung cấp"
+                : "Nhập số vốn bạn có, kiểm tra hàng cần nhập và gửi đơn cho nhà cung cấp"}
             </p>
           </div>
-          {activeTab === "new" && hasDataset && (
+          {activeTab === "new" && hasDataset && step === 2 && (
             <div className="shrink-0">
               <HorizonSwitcher variant="light" onSelectHorizon={handleRequestHorizonChange} />
             </div>
@@ -2324,8 +2381,8 @@ export function OrdersPage() {
       {/* Empty Dataset / Initial Loading / Expired 402 / Generic Error */}
       {!hasDataset ? (
         <NoDatasetCard
-          title="Kết nối KiotViet để tự động lập đơn nhập hàng"
-          description="Liên kết trực tiếp gian hàng KiotViet để RetailPilot AI tính lượng cần nhập, chia phiếu theo nhà cung cấp và tạo phiếu tạm hoặc xuất Excel nhập KiotViet."
+          title="Thêm dữ liệu cửa hàng để tự động lập đơn nhập hàng"
+          description="Kết nối KiotViet tự động hoặc tải tệp từ Sapo, MISA, Sổ Bán Hàng, Excel để tính lượng cần nhập và chia phiếu theo nhà cung cấp."
         />
       ) : optimizeQuery.isLoading && !plan ? (
         <OrdersSkeleton />
@@ -2437,122 +2494,112 @@ export function OrdersPage() {
             </div>
           )}
 
-          {/* Compact Single-Bar Budget Selector */}
+          {/* Simplified Capital-First Input Card (Wireframe 5.1) */}
           <section
             aria-label="Ngân sách nhập hàng"
-            className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] p-3.5 sm:p-4 space-y-3"
+            className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[14px] p-4 sm:p-5 space-y-4"
           >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-                <h2 className="text-sm sm:text-base font-semibold text-[#111C16]">
-                  Ngân sách nhập hàng
+            <div className="flex flex-wrap items-start justify-between gap-2.5">
+              <div className="space-y-0.5">
+                <h2 className="text-base sm:text-[17px] font-semibold text-[#111C16]">
+                  Bạn muốn nhập hàng với bao nhiêu vốn?
                 </h2>
-                <span className="text-xs text-[#526058] tnum">
-                  Kế hoạch {horizonDays} ngày · Đang chọn{" "}
-                  <strong className="text-[#0F7B4F] font-semibold">
-                    {formatVnd(effectiveBudgetVnd)}
-                  </strong>
-                </span>
-                <Link
-                  to="/app/settings?section=store"
-                  title="Thay đổi mức dự phòng sức bán mặc định trong Cài đặt"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#F6F7F6] border border-[#E3E7E4] hover:border-[#C6DFD2] text-[11px] font-medium text-[#526058] hover:text-[#0F7B4F] transition-colors"
-                >
-                  <span>Mức dự phòng: {RISK_LABELS[riskLevel]}</span>
-                </Link>
+                <p className="text-xs sm:text-[13px] text-[#526058]">
+                  RetailPilot sẽ gợi ý những mặt hàng cần ưu tiên dựa trên số vốn bạn có.
+                </p>
               </div>
 
               <button
                 type="button"
                 onClick={() => setCompareModalOpen(true)}
-                className="min-h-[34px] px-3 rounded-[8px] border border-[#C6DFD2] bg-[#EBF4EF]/70 hover:bg-[#EBF4EF] text-xs font-semibold text-[#0F7B4F] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                className="min-h-[34px] px-3 rounded-[8px] border border-[#E3E7E4] bg-[#FAFBF9] hover:bg-[#EBF4EF] hover:border-[#C6DFD2] text-xs font-semibold text-[#0F7B4F] inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Scale className="w-3.5 h-3.5 shrink-0" strokeWidth={1.7} aria-hidden="true" />
-                <span>So sánh các mức vốn</span>
+                <span>So sánh với phương án khác</span>
               </button>
             </div>
 
-            <div className="flex flex-col lg:flex-row lg:items-center gap-2.5">
-              {/* 3 Preset Pills */}
-              <div
-                role="group"
-                aria-label="Chọn mức ngân sách gợi ý"
-                className="grid grid-cols-3 gap-2 flex-1"
-              >
-                {PRESET_CARDS.map(({ mode, label }) => {
-                  const active = presetMode === mode;
-                  const presetBudget = plan.presets[mode]?.budget_vnd ?? 0;
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => handleSelectPreset(mode)}
-                      className={`min-h-[44px] px-2.5 sm:px-3 py-2 rounded-[9px] text-left transition-colors cursor-pointer flex flex-col justify-center gap-0.5 ${
-                        active
-                          ? "bg-[#EBF4EF] border border-[#0F7B4F] ring-1 ring-[#0F7B4F]/20"
-                          : "bg-[#FFFFFF] border border-[#E3E7E4] hover:border-[#B7C9BE] hover:bg-[#FAFBF9]"
-                      }`}
-                    >
-                      <span className="flex items-center justify-between gap-1 w-full">
-                        <span className="text-[11px] sm:text-xs font-semibold text-[#111C16] truncate">
-                          {label}
-                        </span>
-                        {active && (
-                          <CheckCircle2
-                            className="w-3.5 h-3.5 text-[#0F7B4F] shrink-0"
-                            strokeWidth={1.9}
-                            aria-hidden="true"
-                          />
-                        )}
-                      </span>
-                      <span
-                        className={`text-xs sm:text-sm font-bold tnum whitespace-nowrap ${
-                          active ? "text-[#0F7B4F]" : "text-[#111C16]"
-                        }`}
-                      >
-                        {formatVnd(presetBudget)}
-                      </span>
-                    </button>
-                  );
-                })}
+            <form onSubmit={handleCustomBudgetSubmit} className="space-y-3">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-end">
+                <div className="lg:col-span-5 space-y-1.5">
+                  <label
+                    htmlFor="orders-custom-budget"
+                    className="block text-xs font-medium text-[#526058]"
+                  >
+                    Số tiền bạn có thể chi
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="orders-custom-budget"
+                      type="text"
+                      inputMode="numeric"
+                      aria-label="Số tiền bạn có thể chi (VNĐ)"
+                      value={budgetInput}
+                      onChange={(event) => {
+                        setBudgetInput(event.target.value);
+                        if (budgetError) {
+                          setBudgetError(null);
+                        }
+                      }}
+                      placeholder={
+                        effectiveBudgetVnd > 0
+                          ? Math.round(effectiveBudgetVnd).toLocaleString("vi-VN")
+                          : "Ví dụ: 5.000.000"
+                      }
+                      className="w-full min-h-[44px] pl-3.5 pr-9 rounded-[10px] border border-[#DCE2DE] bg-[#FFFFFF] text-sm sm:text-base font-semibold text-[#111C16] placeholder:text-[#8A968E] tnum focus:border-[#0F7B4F] focus:ring-2 focus:ring-[#0F7B4F]/15 focus:outline-none"
+                    />
+                    <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#6E7B73] pointer-events-none">
+                      đ
+                    </span>
+                  </div>
+                </div>
+
+                <div className="lg:col-span-4 space-y-1.5">
+                  <span className="block text-xs font-medium text-[#526058]">
+                    Bạn muốn nhập đủ bán trong bao lâu?
+                  </span>
+                  <HorizonSwitcher variant="light" onSelectHorizon={handleRequestHorizonChange} />
+                </div>
+
+                <div className="lg:col-span-3">
+                  <button
+                    type="submit"
+                    className="w-full min-h-[44px] px-4 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap"
+                  >
+                    <span>Gợi ý hàng cần nhập</span>
+                    <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                  </button>
+                </div>
               </div>
 
-              {/* Inline Custom Budget Form */}
-              <form
-                onSubmit={handleCustomBudgetSubmit}
-                className="flex items-center gap-2 lg:w-[270px] shrink-0"
-              >
-                <div className="relative flex-1 min-w-0">
-                  <input
-                    id="orders-custom-budget"
-                    type="text"
-                    inputMode="numeric"
-                    aria-label="Nhập số vốn khác (VNĐ)"
-                    value={budgetInput}
-                    onChange={(event) => {
-                      setBudgetInput(event.target.value);
-                      if (budgetError) {
-                        setBudgetError(null);
-                      }
-                    }}
-                    placeholder="Số vốn khác..."
-                    className={`w-full min-h-[44px] pl-3 pr-10 rounded-[9px] border bg-[#FFFFFF] text-xs sm:text-sm font-medium text-[#111C16] placeholder:text-[#6E7B73] tnum focus:border-[#0F7B4F] focus:ring-2 focus:ring-[#0F7B4F]/15 focus:outline-none ${
-                      presetMode === "custom" ? "border-[#0F7B4F]" : "border-[#E3E7E4]"
-                    }`}
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[#6E7B73] pointer-events-none">
-                    đ
-                  </span>
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-[#6E7B73] mr-0.5">Chọn nhanh:</span>
+                  {QUICK_BUDGET_PICKS.map((pick) => {
+                    const isSelected =
+                      effectiveBudgetVnd > 0 &&
+                      Math.abs(effectiveBudgetVnd - pick.amountVnd) < 50_000;
+                    return (
+                      <button
+                        key={pick.amountVnd}
+                        type="button"
+                        onClick={() => handleQuickPickBudget(pick.amountVnd)}
+                        className={`min-h-[32px] px-3 rounded-full border text-xs font-semibold tnum transition-colors cursor-pointer ${
+                          isSelected
+                            ? "border-[#0F7B4F] bg-[#EBF4EF] text-[#0F7B4F]"
+                            : "border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-[#526058] hover:text-[#111C16]"
+                        }`}
+                      >
+                        {pick.label}
+                      </button>
+                    );
+                  })}
                 </div>
-                <button
-                  type="submit"
-                  className="min-h-[44px] px-3.5 rounded-[9px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-xs sm:text-sm font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  Áp dụng
-                </button>
-              </form>
-            </div>
+                <p className="text-xs text-[#6E7B73]">
+                  Bạn có thể thay đổi số lượng trước khi đặt hàng.
+                </p>
+              </div>
+            </form>
             {budgetError && <p className="text-xs font-medium text-[#C0362C]">{budgetError}</p>}
           </section>
 
@@ -2584,7 +2631,7 @@ export function OrdersPage() {
                     <strong className="text-[#111C16] tnum">
                       {plan.missing_cost_count} mặt hàng
                     </strong>{" "}
-                    chưa có giá vốn trên KiotViet
+                    chưa có giá nhập
                   </span>
                 )}
               </div>
@@ -2633,124 +2680,164 @@ export function OrdersPage() {
             aria-label="Rà soát hàng nhập"
             className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] overflow-hidden"
           >
-            {/* Card Header + Controls */}
-            <div className="p-4 sm:p-5 border-b border-[#E3E7E4] space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+            {/* Card Header + Progressive Disclosure Controls */}
+            <div className="p-4 sm:p-5 border-b border-[#E3E7E4] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-                  <h2 className="text-base font-semibold text-[#111C16]">Rà soát hàng nhập</h2>
+                  <h2 className="text-base font-semibold text-[#111C16]">
+                    Danh sách hàng cần nhập
+                  </h2>
                   <span className="text-xs text-[#526058] tnum">
-                    {selectedItemCount} mặt hàng được chọn
+                    {selectedItemCount} mặt hàng được đề xuất
                   </span>
                 </div>
 
-                {manualEditCount > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleRestoreAllSuggestions}
-                    className="min-h-[34px] px-3 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-xs font-semibold text-[#0F7B4F] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.7} aria-hidden="true" />
-                    <span>Khôi phục gợi ý ban đầu ({manualEditCount})</span>
-                  </button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  {manualEditCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleRestoreAllSuggestions}
+                      className="min-h-[34px] px-3 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-xs font-semibold text-[#0F7B4F] inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" strokeWidth={1.7} aria-hidden="true" />
+                      <span>Khôi phục gợi ý ({manualEditCount})</span>
+                    </button>
+                  )}
+
+                  {!showExtraFilters && tabCounts.urgentUnselected > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowExtraFilters(true);
+                        setItemFilter("urgent_unselected");
+                      }}
+                      className="min-h-[34px] px-3 rounded-[8px] bg-[#FEF2F2] border border-[#FECACA] hover:bg-[#FDE6E6] text-xs font-semibold text-[#C0362C] transition-colors cursor-pointer tnum"
+                    >
+                      Sắp hết chưa chọn ({tabCounts.urgentUnselected})
+                    </button>
+                  )}
+
+                  {tabCounts.all > tabCounts.ordering && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (showExtraFilters) {
+                          setShowExtraFilters(false);
+                          setItemFilter("ordering");
+                          setSearchQuery("");
+                          setSelectedSupplierFilter("");
+                        } else {
+                          setShowExtraFilters(true);
+                        }
+                      }}
+                      className="min-h-[34px] px-3 rounded-[8px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-xs font-medium text-[#526058] hover:text-[#111C16] transition-colors cursor-pointer tnum"
+                    >
+                      {showExtraFilters
+                        ? "Chỉ xem hàng cần nhập"
+                        : `Tìm & xem thêm mặt hàng khác (${tabCounts.all - tabCounts.ordering})`}
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {/* 4 Filter Tabs + Independent Search & Supplier Select */}
-              <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3">
-                <div
-                  role="tablist"
-                  aria-label="Nhóm trạng thái mặt hàng"
-                  className="flex flex-wrap items-center gap-1.5"
-                >
-                  {(
-                    [
-                      {
-                        value: "ordering",
-                        label: `Đang nhập (${tabCounts.ordering})`,
-                        highlight: false,
-                      },
-                      {
-                        value: "urgent_unselected",
-                        label: `Sắp hết chưa chọn (${tabCounts.urgentUnselected})`,
-                        highlight: tabCounts.urgentUnselected > 0,
-                      },
-                      {
-                        value: "not_recommended",
-                        label: `Không đề xuất (${tabCounts.notRecommended})`,
-                        highlight: false,
-                      },
-                      {
-                        value: "all",
-                        label: `Tất cả (${tabCounts.all})`,
-                        highlight: false,
-                      },
-                    ] as const
-                  ).map((tab) => {
-                    const active = effectiveItemFilter === tab.value;
-                    return (
-                      <button
-                        key={tab.value}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setItemFilter(tab.value)}
-                        className={`min-h-[38px] px-3.5 rounded-[9px] text-xs sm:text-[13px] font-semibold transition-colors cursor-pointer whitespace-nowrap tnum ${
-                          active
-                            ? "bg-[#0F7B4F] text-[#FFFFFF] border border-[#0F7B4F]"
-                            : tab.highlight
-                              ? "bg-[#FEF2F2] text-[#C0362C] border border-[#FECACA] hover:bg-[#FDE6E6]"
-                              : "bg-[#FFFFFF] text-[#526058] border border-[#E3E7E4] hover:text-[#111C16] hover:bg-[#F6F7F6]"
-                        }`}
-                      >
-                        {tab.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-                  <div className="relative flex-1 sm:w-[220px]">
-                    <Search
-                      className="w-4 h-4 text-[#6E7B73] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
-                      strokeWidth={1.6}
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      value={searchQuery}
-                      onChange={(event) => setSearchQuery(event.target.value)}
-                      aria-label="Tìm tên hàng hoặc mã hàng"
-                      placeholder="Tìm tên hoặc mã hàng..."
-                      className="w-full h-[38px] pl-9 pr-8 rounded-[9px] bg-[#FFFFFF] text-[13px] text-[#111C16] placeholder:text-[#6E7B73] border border-[#E3E7E4] focus:border-[#0F7B4F] focus:ring-2 focus:ring-[#0F7B4F]/15 focus:outline-none"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery("")}
-                        aria-label="Xóa từ khóa tìm kiếm"
-                        className="w-8 h-8 absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center text-[#6E7B73] hover:text-[#111C16] cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" strokeWidth={1.7} aria-hidden="true" />
-                      </button>
-                    )}
+              {/* Expanded Filter Tabs + Search & Supplier Select (Progressive Disclosure) */}
+              {(showExtraFilters || effectiveItemFilter !== "ordering" || Boolean(searchQuery) || Boolean(selectedSupplierFilter)) && (
+                <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-3 pt-1">
+                  <div
+                    role="tablist"
+                    aria-label="Nhóm trạng thái mặt hàng"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {(
+                      [
+                        {
+                          value: "ordering",
+                          label: `Cần nhập (${tabCounts.ordering})`,
+                          highlight: false,
+                        },
+                        {
+                          value: "urgent_unselected",
+                          label: `Sắp hết chưa chọn (${tabCounts.urgentUnselected})`,
+                          highlight: tabCounts.urgentUnselected > 0,
+                        },
+                        {
+                          value: "not_recommended",
+                          label: `Chưa cần nhập (${tabCounts.notRecommended})`,
+                          highlight: false,
+                        },
+                        {
+                          value: "all",
+                          label: `Tất cả (${tabCounts.all})`,
+                          highlight: false,
+                        },
+                      ] as const
+                    ).map((tab) => {
+                      const active = effectiveItemFilter === tab.value;
+                      return (
+                        <button
+                          key={tab.value}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setItemFilter(tab.value)}
+                          className={`min-h-[36px] px-3 rounded-[9px] text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap tnum ${
+                            active
+                              ? "bg-[#0F7B4F] text-[#FFFFFF] border border-[#0F7B4F]"
+                              : tab.highlight
+                                ? "bg-[#FEF2F2] text-[#C0362C] border border-[#FECACA] hover:bg-[#FDE6E6]"
+                                : "bg-[#FFFFFF] text-[#526058] border border-[#E3E7E4] hover:text-[#111C16] hover:bg-[#F6F7F6]"
+                          }`}
+                        >
+                          {tab.label}
+                        </button>
+                      );
+                    })}
                   </div>
 
-                  <Select
-                    id="orders-supplier-filter"
-                    aria-label="Lọc theo nhà cung cấp"
-                    value={selectedSupplierFilter}
-                    onChange={(event) => setSelectedSupplierFilter(event.target.value)}
-                    wrapperClassName="w-full sm:w-[195px]"
-                  >
-                    <option value="">Tất cả nhà cung cấp</option>
-                    {availableSuppliers.map((sup) => (
-                      <option key={sup} value={sup}>
-                        {sup}
-                      </option>
-                    ))}
-                  </Select>
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                    <div className="relative flex-1 sm:w-[220px]">
+                      <Search
+                        className="w-4 h-4 text-[#6E7B73] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                        strokeWidth={1.6}
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        value={searchQuery}
+                        onChange={(event) => setSearchQuery(event.target.value)}
+                        aria-label="Tìm tên hàng hoặc mã hàng"
+                        placeholder="Tìm tên hoặc mã hàng..."
+                        className="w-full h-[36px] pl-9 pr-8 rounded-[9px] bg-[#FFFFFF] text-[13px] text-[#111C16] placeholder:text-[#6E7B73] border border-[#E3E7E4] focus:border-[#0F7B4F] focus:ring-2 focus:ring-[#0F7B4F]/15 focus:outline-none"
+                      />
+                      {searchQuery && (
+                        <button
+                          type="button"
+                          onClick={() => setSearchQuery("")}
+                          aria-label="Xóa từ khóa tìm kiếm"
+                          className="w-8 h-8 absolute right-0.5 top-1/2 -translate-y-1/2 inline-flex items-center justify-center text-[#6E7B73] hover:text-[#111C16] cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" strokeWidth={1.7} aria-hidden="true" />
+                        </button>
+                      )}
+                    </div>
+
+                    <Select
+                      id="orders-supplier-filter"
+                      aria-label="Lọc theo nhà cung cấp"
+                      value={selectedSupplierFilter}
+                      onChange={(event) => setSelectedSupplierFilter(event.target.value)}
+                      wrapperClassName="w-full sm:w-[195px]"
+                    >
+                      <option value="">Tất cả nhà cung cấp</option>
+                      {availableSuppliers.map((sup) => (
+                        <option key={sup} value={sup}>
+                          {sup}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Contextual hint when inspecting "Sắp hết chưa chọn" */}
               {effectiveItemFilter === "urgent_unselected" && filteredItems.length > 0 && (
@@ -2859,14 +2946,21 @@ export function OrdersPage() {
 
                                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[#6E7B73]">
                                   <span>{item.supplier}</span>
-                                  {item.pack_size > 1 && (
+                                  {!showExplainInline && explanation && (
                                     <>
                                       <span aria-hidden="true">·</span>
-                                      <span className="tnum">
-                                        {item.pack_size} {item.unit}/kiện
+                                      <span className="truncate max-w-[230px]" title={explanation}>
+                                        {explanation}
                                       </span>
                                     </>
                                   )}
+                                  <button
+                                    type="button"
+                                    onClick={() => setInspectItemSku(item.sku)}
+                                    className="font-medium text-[#0F7B4F] hover:underline cursor-pointer"
+                                  >
+                                    Tại sao?
+                                  </button>
                                 </div>
 
                                 {showExplainInline && (
@@ -3166,12 +3260,20 @@ export function OrdersPage() {
               </div>
             </div>
 
-            {/* Explicit Confirmation vs Draft Export Action Strip */}
+            {/* Consolidated Confirmation & Export/Send Menu (Mục 5.3) */}
             {effectiveSupplierGroups.length > 0 && (
               <div className="pt-3.5 border-t border-[#E3E7E4] space-y-2.5">
                 <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2.5">
-                  {!confirmedOrder ? (
-                    <>
+                  {!confirmedOrder &&
+                    (isPublicSandbox ? (
+                      <Link
+                        to="/register"
+                        className="min-h-[42px] px-5 rounded-[9px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap"
+                      >
+                        <ShoppingCart className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                        <span>Tạo tài khoản miễn phí để lưu đơn</span>
+                      </Link>
+                    ) : (
                       <button
                         type="button"
                         disabled={isStep2Busy}
@@ -3182,99 +3284,100 @@ export function OrdersPage() {
                         <span>
                           {confirmMutation.isPending
                             ? "Đang chốt & lưu đơn..."
-                            : "Chốt & lưu đơn nhập"}
+                            : "Xác nhận & lưu đơn nhập"}
                         </span>
                       </button>
+                    ))}
 
-                      <button
-                        type="button"
-                        disabled={isStep2Busy}
-                        onClick={() => void handleExportKiotVietExcel()}
-                        className="min-h-[42px] px-4 rounded-[9px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] disabled:opacity-50 disabled:cursor-not-allowed text-[#111C16] text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <FileSpreadsheet
-                          className="w-4 h-4 text-[#0F7B4F] shrink-0"
-                          strokeWidth={1.6}
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {exportingFormat === "kiotviet-excel"
-                            ? "Đang tạo bản nháp..."
-                            : isMultiSupplierExport
-                              ? `Tải nháp Excel (${effectiveSupplierGroups.length} nhà cung cấp)`
-                              : "Tải nháp Excel"}
-                        </span>
-                      </button>
+                  <div ref={exportMenuRef} className="relative">
+                    <button
+                      type="button"
+                      disabled={isStep2Busy}
+                      aria-haspopup="menu"
+                      aria-expanded={exportMenuOpen}
+                      onClick={() => setExportMenuOpen((prev) => !prev)}
+                      className={`w-full sm:w-auto min-h-[42px] px-4 rounded-[9px] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap disabled:opacity-50 ${
+                        confirmedOrder
+                          ? "bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF]"
+                          : "border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-[#111C16]"
+                      }`}
+                    >
+                      <Download className="w-4 h-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                      <span>
+                        {exportingFormat
+                          ? "Đang tạo tệp..."
+                          : confirmedOrder
+                            ? "Xuất & gửi đơn"
+                            : "Xuất bản nháp"}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 shrink-0 transition-transform ${
+                          exportMenuOpen ? "rotate-180" : ""
+                        }`}
+                        strokeWidth={1.8}
+                        aria-hidden="true"
+                      />
+                    </button>
 
-                      <button
-                        type="button"
-                        disabled={isStep2Busy}
-                        onClick={() => void handleExportPdf()}
-                        className="min-h-[42px] px-4 rounded-[9px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] disabled:opacity-50 disabled:cursor-not-allowed text-[#111C16] text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                    {exportMenuOpen && (
+                      <div
+                        role="menu"
+                        aria-label="Tùy chọn xuất và gửi đơn nhập"
+                        className="absolute left-0 sm:right-0 sm:left-auto mt-2 w-[260px] rounded-[11px] bg-[#FFFFFF] border border-[#E3E7E4] shadow-[0_14px_34px_rgba(17,28,22,0.14)] p-1.5 z-40 space-y-0.5"
                       >
-                        <FileText
-                          className="w-4 h-4 text-[#0F7B4F] shrink-0"
-                          strokeWidth={1.6}
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {exportingFormat === "pdf" ? "Đang tạo bản nháp..." : "Tải nháp PDF"}
-                        </span>
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={isStep2Busy}
-                        onClick={() => void handleExportKiotVietExcel()}
-                        className="min-h-[42px] px-4 rounded-[9px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-50 text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <FileSpreadsheet className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                        <span>
-                          {exportingFormat === "kiotviet-excel"
-                            ? "Đang tạo tệp..."
-                            : isMultiSupplierExport
-                              ? `Tải tệp nén Excel KiotViet (${effectiveSupplierGroups.length} nhà cung cấp)`
-                              : "Tải Excel nhập KiotViet"}
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={isStep2Busy}
-                        onClick={() => void handleExportPdf()}
-                        className="min-h-[42px] px-4 rounded-[9px] border border-[#0F7B4F]/40 bg-[#FFFFFF] hover:bg-[#EBF4EF] disabled:opacity-50 text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
-                      >
-                        <FileText className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                        <span>
-                          {exportingFormat === "pdf" ? "Đang tạo PDF..." : "Tải PDF phiếu nhập"}
-                        </span>
-                      </button>
-
-                      {isKiotVietConnected && !isStaff && (hasAnyPushedPo || hasTimeoutError) && (
                         <button
                           type="button"
-                          disabled={isStep2Busy}
-                          onClick={() => void handleReconcileKiotViet()}
-                          className="min-h-[42px] px-4 rounded-[9px] border border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] disabled:opacity-50 text-[#111C16] text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+                          role="menuitem"
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            void handleExportKiotVietExcel();
+                          }}
+                          className="w-full min-h-[38px] px-3 rounded-[8px] hover:bg-[#F6F7F6] text-left text-xs sm:text-[13px] font-medium text-[#111C16] flex items-center gap-2.5 cursor-pointer"
                         >
-                          <RefreshCw
-                            className={`w-4 h-4 text-[#0F7B4F] shrink-0 ${
-                              reconcilingKiotViet ? "animate-spin" : ""
-                            }`}
-                            strokeWidth={1.6}
-                            aria-hidden="true"
-                          />
+                          <FileSpreadsheet className="w-4 h-4 text-[#0F7B4F] shrink-0" strokeWidth={1.7} aria-hidden="true" />
                           <span>
-                            {reconcilingKiotViet
-                              ? "Đang đối soát..."
-                              : "Đối soát trạng thái KiotViet"}
+                            {isMultiSupplierExport
+                              ? `Tải tệp nén Excel (${effectiveSupplierGroups.length} nhà cung cấp)`
+                              : "Tải tệp Excel đơn nhập"}
                           </span>
                         </button>
-                      )}
-                    </>
-                  )}
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setExportMenuOpen(false);
+                            void handleExportPdf();
+                          }}
+                          className="w-full min-h-[38px] px-3 rounded-[8px] hover:bg-[#F6F7F6] text-left text-xs sm:text-[13px] font-medium text-[#111C16] flex items-center gap-2.5 cursor-pointer"
+                        >
+                          <FileText className="w-4 h-4 text-[#0F7B4F] shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                          <span>Tải PDF phiếu nhập hàng</span>
+                        </button>
+
+                        {confirmedOrder && isKiotVietConnected && !isStaff && (hasAnyPushedPo || hasTimeoutError) && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setExportMenuOpen(false);
+                              void handleReconcileKiotViet();
+                            }}
+                            className="w-full min-h-[38px] px-3 rounded-[8px] hover:bg-[#F6F7F6] text-left text-xs sm:text-[13px] font-medium text-[#111C16] flex items-center gap-2.5 cursor-pointer"
+                          >
+                            <RefreshCw
+                              className={`w-4 h-4 text-[#0F7B4F] shrink-0 ${
+                                reconcilingKiotViet ? "animate-spin" : ""
+                              }`}
+                              strokeWidth={1.7}
+                              aria-hidden="true"
+                            />
+                            <span>Đối soát trạng thái KiotViet</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {!confirmedOrder ? (

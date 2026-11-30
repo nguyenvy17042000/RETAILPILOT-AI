@@ -76,6 +76,7 @@ class Store(Base):
     morning_digest_hour_vn: Mapped[int] = mapped_column(Integer, default=7, nullable=False)
     morning_digest_last_sent_date: Mapped[str | None] = mapped_column(String(16), nullable=True)
     active_upload_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    dataset_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     is_demo_mode: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     onboarding_dismissed_at: Mapped[datetime | None] = mapped_column(TZDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, nullable=False)
@@ -198,8 +199,15 @@ class DatasetUpload(Base):
         JSON, default=list, nullable=False
     )
     warnings_json: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    import_mode: Mapped[str] = mapped_column(String(32), default="replace_all", nullable=False)
+    import_summary_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     branch: Mapped[str | None] = mapped_column(String(255), nullable=True)
     stock_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    update_scope: Mapped[str] = mapped_column(String(32), default="all", nullable=False)
+    sales_coverage_start: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sales_coverage_end: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    coverage_status: Mapped[str] = mapped_column(String(32), default="insufficient", nullable=False)
+    readiness_status: Mapped[str] = mapped_column(String(32), default="insufficient", nullable=False)
     created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, nullable=False)
 
     store: Mapped["Store"] = relationship(back_populates="uploads")
@@ -859,3 +867,70 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(
         TZDateTime, default=utcnow, index=True, nullable=False
     )
+
+
+class DatasetAuditLog(Base):
+    """Tenant audit trail for dataset commits, replace_all, source switches, and rollbacks."""
+
+    __tablename__ = "dataset_audit_logs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    store_id: Mapped[int] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True, nullable=True
+    )
+    action: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+    upload_id: Mapped[int | None] = mapped_column(Integer, index=True, nullable=True)
+    previous_upload_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    pos_source: Mapped[str] = mapped_column(String(64), default="standard", nullable=False)
+    branch: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    details_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, index=True, nullable=False)
+
+
+class DatasetPreviewSession(Base):
+    """Short-lived staged import preview bound to store dataset_version & bundle SHA-256."""
+
+    __tablename__ = "dataset_preview_sessions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    store_id: Mapped[int] = mapped_column(
+        ForeignKey("stores.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    user_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True, nullable=False)
+    base_upload_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    base_dataset_version: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    pos_source: Mapped[str] = mapped_column(String(64), default="standard", nullable=False)
+    import_mode: Mapped[str] = mapped_column(String(32), default="merge_history", nullable=False)
+    update_scope: Mapped[str] = mapped_column(String(32), default="all", nullable=False)
+    branch: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    stock_date: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    sales_coverage_start: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    sales_coverage_end: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    coverage_status: Mapped[str] = mapped_column(String(32), default="insufficient", nullable=False)
+    readiness_status: Mapped[str] = mapped_column(String(32), default="insufficient", nullable=False)
+    bundle_sha256: Mapped[str] = mapped_column(String(128), nullable=False)
+    filenames_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    storage_dir: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    column_mappings_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    preview_summary_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    snapshot_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    warnings_json: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    reconciliation_issues_json: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    can_commit: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    bundle_status: Mapped[str] = mapped_column(String(24), default="needs_fix", nullable=False)
+    has_terms_file: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    inventory_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    purchase_terms_confirmed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    short_history_fallback: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    ready_skus_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), index=True, nullable=True)
+    committed_upload_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(TZDateTime, index=True, nullable=False)
+    committed_at: Mapped[datetime | None] = mapped_column(TZDateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(TZDateTime, default=utcnow, index=True, nullable=False)

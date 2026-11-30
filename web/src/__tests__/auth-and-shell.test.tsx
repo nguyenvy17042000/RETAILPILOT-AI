@@ -319,7 +319,7 @@ describe("Task 6: Auth, Paywall, AppShell, and Public Login", () => {
     const desktopNav = screen.getByRole("navigation", { name: "Điều hướng chính" });
     const desktopLinks = within(desktopNav).getAllByRole("link");
     expect(desktopLinks.map((el) => el.textContent?.trim())).toEqual([
-      "Tổng quan",
+      "Dự báo",
       "Nhập hàng",
       "Hàng hóa",
     ]);
@@ -329,42 +329,36 @@ describe("Task 6: Auth, Paywall, AppShell, and Public Login", () => {
       "/app/products",
     ]);
 
-    // Dedicated AI Workspace CTA lives in header outside the 3 operational nav tabs
-    const aiLinks = screen.getAllByRole("link", { name: "Trợ lý AI" });
-    expect(aiLinks.length).toBeGreaterThanOrEqual(2);
-    expect(aiLinks[0]).toHaveAttribute("href", "/app/assistant");
-
     const mobileNav = screen.getByRole("navigation", { name: "Điều hướng dưới cùng" });
     const mobileLinks = within(mobileNav).getAllByRole("link");
     expect(mobileLinks.map((el) => el.textContent?.trim())).toEqual([
-      "Tổng quan",
+      "Dự báo",
       "Nhập hàng",
       "Hàng hóa",
-      "Trợ lý AI",
     ]);
 
-    // Dedicated /app/assistant route replaces floating drawer button
-    expect(screen.queryByRole("button", { name: /Hỏi trợ lý AI/i })).not.toBeInTheDocument();
+    // Contextual AI Assistant floating button replaces standalone nav link
+    expect(screen.getByRole("button", { name: /Hỏi trợ lý AI/i })).toBeInTheDocument();
     expect(document.querySelector("#copilot-drawer-slot")).toBeNull();
 
-    // Settings live inside the upgraded store dropdown (desktop & mobile)
+    // Settings live inside the store dropdown (desktop & mobile)
     const user = userEvent.setup();
     const desktopAccountTrigger = screen.getByRole("button", { name: /Tạp hóa Cô Lan/i });
     await user.click(desktopAccountTrigger);
     const accountMenu = screen.getByRole("menu", { name: "Menu cửa hàng và tài khoản" });
-    expect(within(accountMenu).getByRole("menuitem", { name: "Cài đặt cửa hàng" })).toHaveAttribute(
+    expect(within(accountMenu).getByRole("menuitem", { name: "Dữ liệu cửa hàng" })).toHaveAttribute(
       "href",
-      "/app/settings?section=store"
+      "/app/settings?section=kiotviet"
     );
     expect(
-      within(accountMenu).getByRole("menuitem", { name: "Kết nối & dữ liệu KiotViet" })
-    ).toHaveAttribute("href", "/app/settings?section=kiotviet");
+      within(accountMenu).getByRole("menuitem", { name: "Cửa hàng & thông báo" })
+    ).toHaveAttribute("href", "/app/settings?section=store");
     expect(
-      within(accountMenu).getByRole("menuitem", { name: "Gói cước & thanh toán" })
-    ).toHaveAttribute("href", "/app/settings?section=billing");
-    expect(
-      within(accountMenu).getByRole("menuitem", { name: "Trợ lý AI & bảo mật" })
+      within(accountMenu).getByRole("menuitem", { name: "Trợ lý AI & quyền riêng tư" })
     ).toHaveAttribute("href", "/app/settings?section=ai");
+    expect(
+      within(accountMenu).getByRole("menuitem", { name: "Gói dịch vụ" })
+    ).toHaveAttribute("href", "/app/settings?section=billing");
     expect(within(accountMenu).getByRole("menuitem", { name: "Đăng xuất" })).toBeInTheDocument();
 
     // Mobile top bar also exposes the account dropdown trigger

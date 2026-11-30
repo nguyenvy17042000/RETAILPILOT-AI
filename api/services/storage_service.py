@@ -32,14 +32,15 @@ def _sigv4_signing_key(secret_key: str, date_stamp: str, region: str, service: s
     return _sigv4_sign(k_service, "aws4_request")
 
 
-def put_object_s3_compatible(
+def _s3_signed_request(
     *,
     settings: Settings,
     object_key: str,
-    content: bytes,
-    content_type: str = "application/octet-stream",
-) -> str:
-    """Upload bytes to Cloudflare R2 or S3 using pure-stdlib AWS Signature Version 4."""
+    method: str,
+    content: bytes = b"",
+    content_type: str = "",
+) -> urllib.request.Request:
+    """Build an AWS SigV4 signed request against the configured S3/R2 endpoint."""
     endpoint = settings.s3_endpoint_url.rstrip("/")
     bucket = settings.s3_bucket.strip("/")
     region = (settings.s3_region or "auto").strip()
@@ -58,16 +59,20 @@ def put_object_s3_compatible(
     date_stamp = now.strftime("%Y%m%d")
     payload_hash = hashlib.sha256(content).hexdigest()
 
-    canonical_headers = (
-        f"content-type:{content_type}\n"
-        f"host:{host}\n"
-        f"x-amz-content-sha256:{payload_hash}\n"
-        f"x-amz-date:{amz_date}\n"
-    )
-    signed_headers = "content-type;host;x-amz-content-sha256;x-amz-date"
+    headers_map: dict[str, str] = {
+        "host": host,
+        "x-amz-content-sha256": payload_hash,
+        "x-amz-date": amz_date,
+    }
+    if content_type:
+        headers_map["content-type"] = content_type
+
+    sorted_header_names = sorted(headers_map.keys())
+    canonical_headers = "".join(f"{k}:{headers_map[k]}\n" for k in sorted_header_names)
+    signed_headers = ";".join(sorted_header_names)
     canonical_request = "\n".join(
         [
-            "PUT",
+            method,
             canonical_uri,
             "",
             canonical_headers,
@@ -91,20 +96,86 @@ def put_object_s3_compatible(
         f"SignedHeaders={signed_headers}, Signature={signature}"
     )
 
-    req = urllib.request.Request(
+    req_headers = {
+        "x-amz-content-sha256": payload_hash,
+        "x-amz-date": amz_date,
+        "Authorization": auth_header,
+    }
+    if content_type:
+        req_headers["Content-Type"] = content_type
+
+    return urllib.request.Request(
         url,
-        data=content,
-        headers={
-            "Content-Type": content_type,
-            "x-amz-content-sha256": payload_hash,
-            "x-amz-date": amz_date,
-            "Authorization": auth_header,
-        },
-        method="PUT",
+        data=content if method == "PUT" else None,
+        headers=req_headers,
+        method=method,
     )
+
+
+def put_object_s3_compatible(
+    *,
+    settings: Settings,
+    object_key: str,
+    content: bytes,
+    content_type: str = "application/octet-stream",
+) -> str:
+    """Upload bytes to Cloudflare R2 or S3 using pure-stdlib AWS Signature Version 4."""
+    req = _s3_signed_request(
+        settings=settings,
+        object_key=object_key,
+        method="PUT",
+        content=content,
+        content_type=content_type,
+    )
+    bucket = settings.s3_bucket.strip("/")
     with urllib.request.urlopen(req, timeout=20.0) as resp:
         resp.read()
     return f"s3://{bucket}/{object_key.strip('/')}"
+
+
+def get_object_s3_compatible(
+    *,
+    settings: Settings,
+    object_key: str,
+    timeout_s: float = 20.0,
+) -> bytes | None:
+    """Download object bytes from S3-compatible/R2 storage using AWS SigV4."""
+    if not settings.is_r2_s3_configured:
+        return None
+    req = _s3_signed_request(
+        settings=settings,
+        object_key=object_key,
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            return resp.read()
+    except Exception as exc:
+        logger.warning("S3/R2 read failed for %s: %s", object_key, exc)
+        return None
+
+
+def delete_object_s3_compatible(
+    *,
+    settings: Settings,
+    object_key: str,
+    timeout_s: float = 10.0,
+) -> bool:
+    """Delete an object from S3-compatible/R2 storage (best-effort)."""
+    if not settings.is_r2_s3_configured:
+        return False
+    req = _s3_signed_request(
+        settings=settings,
+        object_key=object_key,
+        method="DELETE",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            resp.read()
+        return True
+    except Exception as exc:
+        logger.warning("S3/R2 delete failed for %s: %s", object_key, exc)
+        return False
 
 
 def put_object_cloudflare_edge(
@@ -228,17 +299,15 @@ def fetch_cloudflare_edge_health(settings: Settings, timeout_s: float = 4.0) -> 
         return None
 
 
-def persist_upload_bundle(
+def _persist_bundle_at(
     *,
     settings: Settings,
-    store_id: int,
-    upload_id: int,
+    base_key: str,
+    local_dir: Path,
     files: dict[str, tuple[str, bytes]],
+    kind_label: str,
 ) -> str:
-    """Persist uploaded POS files to Cloudflare R2 (Edge Worker or S3 SigV4) when configured, else local disk."""
-    prefix = (settings.s3_key_prefix or "retailpilot").strip("/")
-    base_key = f"{prefix}/uploads/{store_id}/{upload_id}"
-
+    """Persist sanitized files to R2 Edge / R2-S3 when configured, else to local_dir."""
     if settings.is_r2_edge_configured:
         try:
             for kind, (orig_name, content) in files.items():
@@ -257,7 +326,7 @@ def persist_upload_bundle(
             bucket = (settings.cloudflare_r2_bucket or settings.s3_bucket or "retailpilot-uploads").strip("/")
             return f"r2://{bucket}/{base_key}"
         except Exception as exc:
-            logger.warning("Cloudflare Edge R2 upload failed, falling back to local storage: %s", exc)
+            logger.warning("Cloudflare Edge R2 %s failed, falling back to local storage: %s", kind_label, exc)
 
     if settings.is_r2_s3_configured:
         try:
@@ -276,16 +345,72 @@ def persist_upload_bundle(
                 )
             return f"s3://{settings.s3_bucket.strip('/')}/{base_key}"
         except Exception as exc:
-            logger.warning("R2/S3 upload failed, falling back to local storage: %s", exc)
+            logger.warning("R2/S3 %s failed, falling back to local storage: %s", kind_label, exc)
 
-    target_dir = Path(settings.storage_dir) / str(store_id) / str(upload_id)
-    os.makedirs(to_long_path(target_dir), exist_ok=True)
+    os.makedirs(to_long_path(local_dir), exist_ok=True)
     for kind, (orig_name, content) in files.items():
         safe_name = sanitize_filename(orig_name)
-        dest_path = target_dir / f"{kind}_{safe_name}"
+        dest_path = local_dir / f"{kind}_{safe_name}"
         with open(to_long_path(dest_path), "wb") as handle:
             handle.write(content)
-    return str(target_dir)
+    return str(local_dir)
+
+
+def persist_upload_bundle(
+    *,
+    settings: Settings,
+    store_id: int,
+    upload_id: int,
+    files: dict[str, tuple[str, bytes]],
+) -> str:
+    """Persist uploaded POS files to Cloudflare R2 (Edge Worker or S3 SigV4) when configured, else local disk."""
+    prefix = (settings.s3_key_prefix or "retailpilot").strip("/")
+    base_key = f"{prefix}/uploads/{store_id}/{upload_id}"
+    local_dir = Path(settings.storage_dir) / str(store_id) / str(upload_id)
+    return _persist_bundle_at(
+        settings=settings,
+        base_key=base_key,
+        local_dir=local_dir,
+        files=files,
+        kind_label="upload",
+    )
+
+
+def persist_preview_bundle(
+    *,
+    settings: Settings,
+    store_id: int,
+    preview_id: str,
+    files: dict[str, tuple[str, bytes]],
+) -> str:
+    """Stage normalized preview files cleanly away from active store upload directories."""
+    prefix = (settings.s3_key_prefix or "retailpilot").strip("/")
+    safe_preview_id = sanitize_filename(preview_id)
+    base_key = f"{prefix}/previews/{store_id}/{safe_preview_id}"
+    local_dir = Path(settings.storage_dir) / "_previews" / str(int(store_id)) / safe_preview_id
+    return _persist_bundle_at(
+        settings=settings,
+        base_key=base_key,
+        local_dir=local_dir,
+        files=files,
+        kind_label="preview stage",
+    )
+
+
+def read_preview_bundle_file(
+    *,
+    settings: Settings,
+    storage_dir: str,
+    orig_name: str,
+    kind: str = "sales",
+) -> bytes | None:
+    """Read back a staged preview file from R2/S3 or local preview storage."""
+    return read_persisted_upload_file(
+        settings=settings,
+        storage_dir=storage_dir,
+        orig_name=orig_name,
+        kind=kind,
+    )
 
 
 def read_persisted_upload_file(
@@ -314,7 +439,14 @@ def read_persisted_upload_file(
         )
 
     if loc.startswith("s3://"):
-        return None
+        without_scheme = loc[len("s3://") :]
+        if "/" not in without_scheme:
+            return None
+        _, base_key = without_scheme.split("/", 1)
+        return get_object_s3_compatible(
+            settings=settings,
+            object_key=f"{base_key.strip('/')}/{file_part}",
+        )
 
     candidate = Path(loc) / file_part
     try:
@@ -329,6 +461,84 @@ def _count_files_in_dir(target_dir: Path) -> int:
     for _root, _dirs, files in os.walk(to_long_path(target_dir)):
         count += len(files)
     return count
+
+
+def _delete_bundle_location(
+    *,
+    settings: Settings,
+    storage_dir: str,
+    filenames_map: dict[str, Any] | None = None,
+) -> int:
+    """Safely remove a single local directory or R2/S3 prefix for an upload or staged preview."""
+    loc = (storage_dir or "").strip()
+    if not loc:
+        return 0
+    purged_count = 0
+
+    if loc.startswith("r2://") or loc.startswith("s3://"):
+        is_r2 = loc.startswith("r2://")
+        without_scheme = loc[5:]
+        if "/" not in without_scheme or not isinstance(filenames_map, dict):
+            return 0
+        _, base_key = without_scheme.split("/", 1)
+        base_key = base_key.strip("/")
+        if not base_key:
+            return 0
+        for kind, orig_name in filenames_map.items():
+            kind_str = str(kind or "").strip()
+            orig_str = str(orig_name or "").strip()
+            if not kind_str or not orig_str:
+                continue
+            object_key = f"{base_key}/{kind_str}_{sanitize_filename(orig_str)}"
+            ok = (
+                delete_object_cloudflare_edge(settings=settings, object_key=object_key)
+                if is_r2
+                else delete_object_s3_compatible(settings=settings, object_key=object_key)
+            )
+            if ok:
+                purged_count += 1
+        return purged_count
+
+    try:
+        storage_root = Path(settings.storage_dir).resolve()
+        candidate = Path(loc).resolve()
+        if candidate == storage_root or not candidate.is_relative_to(storage_root):
+            return 0
+        cand_long = to_long_path(candidate)
+        if os.path.isdir(cand_long):
+            purged_count += _count_files_in_dir(candidate)
+            shutil.rmtree(cand_long, ignore_errors=True)
+    except Exception as exc:
+        logger.warning("Single bundle cleanup skipped (%s): %s", loc, exc)
+    return purged_count
+
+
+def delete_preview_bundle(
+    *,
+    settings: Settings,
+    storage_dir: str,
+    filenames_map: dict[str, Any] | None = None,
+) -> int:
+    """Delete staged preview files (local preview subdir or R2/S3 preview objects)."""
+    return _delete_bundle_location(
+        settings=settings,
+        storage_dir=storage_dir,
+        filenames_map=filenames_map,
+    )
+
+
+def delete_upload_storage_dir(
+    *,
+    settings: Settings,
+    storage_dir: str,
+    filenames_map: dict[str, Any] | None = None,
+) -> int:
+    """Delete a single pruned upload directory or R2/S3 prefix without touching sibling versions."""
+    return _delete_bundle_location(
+        settings=settings,
+        storage_dir=storage_dir,
+        filenames_map=filenames_map,
+    )
 
 
 def delete_store_storage(

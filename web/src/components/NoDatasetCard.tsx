@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowRight, FileSpreadsheet, Link2, Loader2, RefreshCw, Sparkles } from "lucide-react";
+import { FileSpreadsheet, Loader2, Play, RefreshCw } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { activateDemoDataset, ApiError } from "../lib/api";
@@ -12,16 +12,21 @@ const DEMO_INVALIDATE_KEYS: readonly string[][] = [
   ["forecast"],
   ["orders-optimize"],
   ["orders-list"],
+  ["uploads-list"],
+  ["dataset-history"],
   ["pos-sync-config"],
   ["store-onboarding"],
 ];
 
 export interface NoDatasetCardProps {
-  title: string;
-  description: string;
+  title?: string;
+  description?: string;
 }
 
-export function NoDatasetCard({ title, description }: NoDatasetCardProps) {
+export function NoDatasetCard({
+  title = "Chào mừng bạn đến với RetailPilot AI",
+  description = "Thêm dữ liệu cửa hàng để nhận gợi ý nhập hàng phù hợp với số vốn của bạn.",
+}: NoDatasetCardProps) {
   const { user, store, refreshMe } = useAuth();
   const notify = useNotify();
   const queryClient = useQueryClient();
@@ -38,7 +43,7 @@ export function NoDatasetCard({ title, description }: NoDatasetCardProps) {
       );
       notify.success(
         "Đã bật Chế độ dữ liệu mẫu",
-        "Bạn đang xem thử dữ liệu tạp hóa 7,5 tháng — 14 ngày dùng thử miễn phí chưa bắt đầu tính cho đến khi bạn kết nối KiotViet thật.",
+        "Bạn đang xem thử dữ liệu tạp hóa 7,5 tháng — 14 ngày dùng thử miễn phí chưa bắt đầu tính cho đến khi bạn thêm dữ liệu thật của cửa hàng.",
         { dedupeKey: "demo-mode-activate" }
       );
     },
@@ -58,91 +63,116 @@ export function NoDatasetCard({ title, description }: NoDatasetCardProps) {
       aria-label="Chưa có dữ liệu cửa hàng"
       className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[16px] p-6 sm:p-8 space-y-6"
     >
-      <div className="flex flex-col sm:flex-row sm:items-start gap-4">
-        <span className="w-12 h-12 rounded-[12px] bg-[#EBF4EF] text-[#0F7B4F] inline-flex items-center justify-center shrink-0">
-          <Link2 className="w-6 h-6" strokeWidth={1.5} aria-hidden="true" />
-        </span>
-
-        <div className="space-y-2 max-w-[640px]">
-          <h2 className="text-lg sm:text-xl font-bold text-[#111C16] leading-snug">
-            {title}
-          </h2>
-          <p className="text-sm text-[#526058] leading-relaxed">{description}</p>
-        </div>
+      <div className="space-y-1.5 max-w-[680px]">
+        <h2 className="text-lg sm:text-xl font-bold text-[#111C16] leading-snug">{title}</h2>
+        <p className="text-sm text-[#526058] leading-relaxed">{description}</p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <div className="rounded-[12px] bg-[#F6F7F6] border border-[#E3E7E4] p-4 space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#0F7B4F] tnum">
-            <Link2 className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-            <span>Bước 1 · 1 phút</span>
-          </div>
-          <p className="text-sm font-semibold text-[#111C16]">Kết nối KiotViet</p>
-          <p className="text-xs text-[#526058] leading-relaxed">
-            Nhập Tên gian hàng, Client ID và Mã bảo mật một lần duy nhất, chọn đúng chi nhánh của
-            tiệm.
-          </p>
-        </div>
-
-        <div className="rounded-[12px] bg-[#F6F7F6] border border-[#E3E7E4] p-4 space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#0F7B4F] tnum">
-            <RefreshCw className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-            <span>Bước 2 · Tự động mỗi đêm</span>
-          </div>
-          <p className="text-sm font-semibold text-[#111C16]">Đồng bộ hóa đơn &amp; tồn kho</p>
-          <p className="text-xs text-[#526058] leading-relaxed">
-            Kéo tối đa 12 tháng lịch sử bán hàng, tồn kho thực tế, hàng đang về và nhà cung cấp từ
-            KiotViet.
-          </p>
-        </div>
-
-        <div className="rounded-[12px] bg-[#F6F7F6] border border-[#E3E7E4] p-4 space-y-1.5">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#0F7B4F] tnum">
-            <FileSpreadsheet className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-            <span>Bước 3 · 1 chạm về KiotViet</span>
-          </div>
-          <p className="text-sm font-semibold text-[#111C16]">Xuất Excel hoặc đẩy phiếu tạm</p>
-          <p className="text-xs text-[#526058] leading-relaxed">
-            Lên đơn nhập theo vốn sẵn có, xuất tệp chuẩn nhập hàng KiotViet hoặc đẩy thẳng phiếu
-            tạm lên KiotViet.
-          </p>
-        </div>
-      </div>
-
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <Link
-            to="/app/connect"
-            className="min-h-[44px] px-5 rounded-[12px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors shrink-0"
-          >
-            <span>Kết nối KiotViet ngay</span>
-            <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.5} aria-hidden="true" />
-          </Link>
-
-          {canTryDemo && (
-            <button
-              type="button"
-              disabled={demoMutation.isPending}
-              aria-busy={demoMutation.isPending}
-              onClick={() => demoMutation.mutate()}
-              className="min-h-[44px] px-4 rounded-[12px] border border-[#C6DFD2] bg-[#EBF4EF] hover:bg-[#DCEEE4] disabled:opacity-60 text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shrink-0"
-            >
+      {canTryDemo && (
+        <div className="rounded-[14px] border-2 border-[#0F7B4F]/35 bg-[#EBF4EF]/65 p-5 sm:p-6 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="flex items-start gap-3.5 min-w-0">
+            <span className="w-10 h-10 rounded-[10px] bg-[#0F7B4F] text-[#FFFFFF] inline-flex items-center justify-center shrink-0 mt-0.5">
               {demoMutation.isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                <Loader2 className="w-5 h-5 animate-spin" aria-hidden="true" />
               ) : (
-                <Sparkles className="w-4 h-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                <Play className="w-4 h-4 fill-current ml-0.5" aria-hidden="true" />
               )}
-              <span>
-                {demoMutation.isPending ? "Đang bật dữ liệu mẫu..." : "Xem thử dữ liệu mẫu (7,5 tháng)"}
+            </span>
+            <div className="space-y-1 min-w-0">
+              <span className="inline-block text-[11px] font-semibold uppercase tracking-[0.04em] text-[#0F7B4F]">
+                Khuyên dùng cho lần đầu
               </span>
-            </button>
-          )}
+              <h3 className="text-base font-bold text-[#111C16] leading-snug">
+                Xem thử ngay trên cửa hàng tạp hóa mẫu (7,5 tháng)
+              </h3>
+              <p className="text-xs sm:text-[13px] text-[#3F4D45] leading-relaxed">
+                Chưa cần lấy mã KiotViet hay chuẩn bị tệp Excel ngay — vào xem thử dự báo, chia vốn
+                nhập hàng và Trợ lý AI trước. Kỳ dùng thử 14 ngày chưa bắt đầu tính.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={demoMutation.isPending}
+            aria-busy={demoMutation.isPending}
+            onClick={() => demoMutation.mutate()}
+            className="min-h-[44px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] disabled:opacity-60 text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors cursor-pointer shrink-0"
+          >
+            <span>{demoMutation.isPending ? "Đang bật cửa hàng mẫu..." : "Xem thử dữ liệu mẫu →"}</span>
+          </button>
+        </div>
+      )}
+
+      <div className="rounded-[14px] border border-[#E3E7E4] bg-[#F6F7F6]/50 p-4 sm:p-5 space-y-4">
+        <div className="space-y-0.5">
+          <h3 className="text-sm sm:text-base font-semibold text-[#111C16]">
+            {canTryDemo
+              ? "Hoặc đã sẵn sàng đưa dữ liệu cửa hàng của bạn vào?"
+              : "Bạn đang quản lý bán hàng bằng cách nào?"}
+          </h3>
+          <p className="text-xs text-[#526058]">
+            Chọn phần mềm bạn đang dùng để kết nối tự động hoặc tải tệp bán hàng lên.
+          </p>
         </div>
 
-        <p className="text-xs text-[#526058] leading-relaxed">
-          Chỉ cần Tên gian hàng, Client ID và Mã bảo mật KiotViet — có sẵn hướng dẫn lấy mã từng
-          bước ngay trong màn hình kết nối.
-        </p>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="rounded-[12px] bg-[#FFFFFF] border border-[#E3E7E4] p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-2.5">
+              <span className="w-10 h-10 rounded-[10px] bg-[#EBF4EF] text-[#0F7B4F] inline-flex items-center justify-center shrink-0">
+                <RefreshCw className="w-5 h-5" strokeWidth={1.7} aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <p className="text-[15px] font-semibold text-[#111C16]">Tôi sử dụng KiotViet</p>
+                <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
+                  Kết nối một lần, tự động cập nhật doanh số và tồn kho mỗi ngày.
+                </p>
+              </div>
+            </div>
+
+            {isOwner ? (
+              <Link
+                to="/app/connect"
+                className="min-h-[40px] px-4 rounded-[10px] border border-[#0F7B4F] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center transition-colors"
+              >
+                Kết nối KiotViet
+              </Link>
+            ) : (
+              <p className="text-xs text-[#6E7B73] rounded-[8px] bg-[#F6F7F6] px-3 py-2">
+                Liên hệ chủ cửa hàng để kết nối gian hàng KiotViet.
+              </p>
+            )}
+          </div>
+
+          <div className="rounded-[12px] bg-[#FFFFFF] border border-[#E3E7E4] p-5 flex flex-col justify-between gap-4">
+            <div className="space-y-2.5">
+              <span className="w-10 h-10 rounded-[10px] bg-[#EBF4EF] text-[#0F7B4F] inline-flex items-center justify-center shrink-0">
+                <FileSpreadsheet className="w-5 h-5" strokeWidth={1.7} aria-hidden="true" />
+              </span>
+              <div className="space-y-1">
+                <p className="text-[15px] font-semibold text-[#111C16]">
+                  Tôi dùng phần mềm khác hoặc Excel
+                </p>
+                <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
+                  Tải dữ liệu từ Sapo, MISA, Sổ Bán Hàng, iPOS hoặc bảng tính của bạn.
+                </p>
+              </div>
+            </div>
+
+            {isOwner ? (
+              <Link
+                to="/app/connect?tab=upload"
+                className="min-h-[40px] px-4 rounded-[10px] border border-[#0F7B4F] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center transition-colors"
+              >
+                Tải dữ liệu bán hàng
+              </Link>
+            ) : (
+              <p className="text-xs text-[#6E7B73] rounded-[8px] bg-[#F6F7F6] px-3 py-2">
+                Liên hệ chủ cửa hàng để tải lên tệp dữ liệu bán hàng.
+              </p>
+            )}
+          </div>
+        </div>
       </div>
     </section>
   );

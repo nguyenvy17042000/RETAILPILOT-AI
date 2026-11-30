@@ -4,7 +4,7 @@ export function SkeletonBar({ className = "" }: { className?: string }) {
 
 export function HomeSkeleton() {
   return (
-    <div className="space-y-6" aria-busy="true" aria-label="Đang tải tổng quan cửa hàng">
+    <div className="space-y-6" aria-busy="true" aria-label="Đang tải dự báo bán hàng">
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {[0, 1, 2].map((idx) => (
           <div

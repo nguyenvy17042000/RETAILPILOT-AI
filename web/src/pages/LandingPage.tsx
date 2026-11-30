@@ -4,15 +4,19 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  ClipboardList,
   FileCheck2,
   FileSpreadsheet,
-  Link2,
   Lock,
-  RefreshCw,
+  Package,
+  Play,
   Send,
   ShieldCheck,
+  ShoppingCart,
   SlidersHorizontal,
+  Sparkles,
+  TrendingUp,
+  Upload,
+  Wallet,
 } from "lucide-react";
 import { useContext, useState } from "react";
 import { Link } from "react-router-dom";
@@ -157,75 +161,141 @@ const SAMPLE_PRESETS: SampleBudgetPreset[] = [
   },
 ];
 
-const BENEFITS = [
+const SHOWCASE_SCREENS = [
   {
-    icon: RefreshCw,
-    title: "Tự động cập nhật dữ liệu từ KiotViet",
-    description:
-      "Hóa đơn, tồn kho và hàng đang về được đồng bộ định kỳ theo chi nhánh. Không cần xuất Excel thủ công mỗi ngày.",
+    id: "dashboard",
+    label: "1. Dự báo bán hàng",
+    title: "Đọc ngay doanh thu 7 ngày tới, hàng sắp hết và hàng tồn nhiều trong 5 giây",
+    caption:
+      "Ảnh chụp thật giao diện Dự báo trên cửa hàng tạp hóa mẫu (7,5 tháng dữ liệu): dự báo 11,79 triệu, cảnh báo 5 món sắp hết sớm nhất trong 1,8 ngày và 10,7 triệu vốn đang nằm trong 2 món tồn lâu.",
+    image: "/showcase/dashboard.png",
+    icon: TrendingUp,
   },
   {
-    icon: ClipboardList,
-    title: "Nhập hàng vừa với ngân sách",
-    description:
-      "Biết hàng nào sắp hết, hàng nào đang tồn nhiều và nên ưu tiên nhập gì với số tiền đang có.",
+    id: "orders",
+    label: "2. Nhập hàng theo vốn",
+    title: "Nhập số tiền bạn có — hệ thống chọn đúng món ưu tiên & số lượng vừa khít vốn",
+    caption:
+      "Ảnh chụp thật giao diện Nhập hàng: nhập trực tiếp số vốn dự chi (hoặc chọn nhanh 3tr / 5tr / 10tr), xem ngay 5 mặt hàng cần nhập, lãi gộp dự kiến và nút So sánh với phương án khác.",
+    image: "/showcase/orders.png",
+    icon: ShoppingCart,
   },
   {
-    icon: Send,
-    title: "Tạo phiếu nhập tạm trực tiếp trên KiotViet",
+    id: "products",
+    label: "3. Phân tích hàng hóa",
+    title: "Phân loại rõ 4 nhóm trạng thái & máy tính xả hàng không bị lỗ",
+    caption:
+      "Ảnh chụp thật giao diện Hàng hóa: tách gọn Sắp hết, Tồn nhiều, Ổn định với hành động riêng theo từng trạng thái (Nhập thêm / Xử lý hàng tồn / Chi tiết).",
+    image: "/showcase/products.png",
+    icon: Package,
+  },
+  {
+    id: "assistant",
+    label: "4. Trợ lý AI theo ngữ cảnh",
+    title: "Mở ngay ngăn kéo Trợ lý AI trên màn hình đang xem mà không mất ngữ cảnh",
+    caption:
+      "Ảnh chụp thật Trợ lý AI: đọc trực tiếp tồn kho & khung ngày đang chọn để trả lời bằng tiếng Việt dễ hiểu, kèm nút 1 chạm Ẩn giá vốn.",
+    image: "/showcase/assistant.png",
+    icon: Sparkles,
+  },
+] as const;
+
+const BENCHMARK_PROOFS = [
+  {
+    value: "91,2%",
+    label: "Độ khớp tổng lượng bán dự báo 7 ngày",
+    detail:
+      "Sai số WAPE 8,78% trên bộ dữ liệu tạp hóa mẫu 39 mặt hàng · 7.915 dòng hóa đơn (8 tháng, kiểm thử cuốn chiếu 4 mốc thời gian), thấp hơn trung bình 28 ngày (9,55%).",
+  },
+  {
+    value: "99,95%",
+    label: "Mức dùng sát ngân sách, 0 lỗi biên âm",
+    detail:
+      "Thử nghiệm chia vốn 6.000.000đ chi sát 5.997.000đ cho 15 mặt hàng ưu tiên, tuân thủ quy cách kiện/MOQ và chặn 100% mặt hàng có giá nhập ≥ giá bán.",
+  },
+  {
+    value: "3 tệp mẫu",
+    label: "Tự ghép cột từ nhiều phần mềm POS",
+    detail:
+      "Hỗ trợ kết nối tự động KiotViet hoặc tải tệp Excel/CSV từ Sapo, MISA eShop, Sổ Bán Hàng, iPOS kèm bộ 3 tệp mẫu đồng bộ mã hàng và hỗ trợ kỹ thuật trong ứng dụng.",
+  },
+] as const;
+
+const CORE_QUESTIONS = [
+  {
+    icon: TrendingUp,
+    title: "Sắp tới tôi bán được bao nhiêu?",
     description:
-      "Duyệt đơn nhập đề xuất, tạo phiếu nhập tạm trên KiotViet, xuất tệp Excel nhập hàng hoặc gửi đơn cho nhà cung cấp qua Zalo.",
+      "Dự báo nhu cầu và doanh thu 7, 14 hoặc 30 ngày tới dựa trên lịch sử bán hàng thực tế của cửa hàng.",
+  },
+  {
+    icon: Package,
+    title: "Mặt hàng nào sắp hết hoặc tồn nhiều?",
+    description:
+      "Cảnh báo sớm những mặt hàng sắp hết hàng bán và chỉ rõ hàng tồn lâu đang đọng vốn để bạn xử lý kịp lúc.",
+  },
+  {
+    icon: Wallet,
+    title: "Với số tiền đang có, tôi nên nhập gì?",
+    description:
+      "Chỉ cần nhập số vốn muốn chi, hệ thống gợi ý mặt hàng nên ưu tiên nhập và số lượng phù hợp nhất.",
+  },
+  {
+    icon: ShoppingCart,
+    title: "Tôi cần đặt hàng như thế nào?",
+    description:
+      "Chốt đơn nhập ngay trên điện thoại hoặc máy tính, xuất Excel/PDF, gửi Zalo cho nhà cung cấp hoặc tạo phiếu tạm KiotViet.",
   },
 ];
 
 const STEPS = [
   {
     step: "01",
-    icon: Link2,
-    title: "Kết nối cửa hàng KiotViet",
+    icon: Upload,
+    title: "Thêm dữ liệu cửa hàng",
     detail:
-      "Kết nối một lần, chọn chi nhánh và để hệ thống tự động đồng bộ dữ liệu bán hàng định kỳ.",
+      "Kết nối tự động KiotViet trong 2 phút, hoặc tải tệp Excel / CSV xuất từ Sapo, MISA eShop, Sổ Bán Hàng, iPOS hay bảng tính của bạn.",
   },
   {
     step: "02",
     icon: SlidersHorizontal,
-    title: "Xem gợi ý theo số vốn",
+    title: "Xem dự báo & chọn mức vốn",
     detail:
-      "Chọn ngân sách, xem hàng cần nhập và điều chỉnh số lượng trước khi chốt đơn.",
+      "Xem doanh thu dự kiến, mặt hàng sắp hết và danh sách gợi ý nhập hàng vừa đúng số tiền bạn dự định chi.",
   },
   {
     step: "03",
-    icon: FileSpreadsheet,
-    title: "Tạo phiếu nhập tạm",
+    icon: Send,
+    title: "Chốt đơn & gửi nhà cung cấp",
     detail:
-      "Đẩy phiếu tạm sang KiotViet, xuất Excel nhập hàng hoặc gửi Zalo cho nhà cung cấp. Việc hoàn tất nhập kho vẫn do bạn xác nhận trên KiotViet.",
+      "Chỉnh sửa số lượng theo ý muốn, xuất tệp Excel / PDF, sao chép gửi Zalo cho nhà cung cấp hoặc đẩy phiếu nhập tạm sang KiotViet.",
   },
 ];
 
 const DATA_TRUST_POINTS = [
   {
     icon: FileCheck2,
-    title: "Chỉ lấy dữ liệu cần thiết để phân tích",
+    title: "Chỉ dùng dữ liệu cần thiết để dự báo",
     detail:
-      "Đồng bộ mã hàng, hóa đơn bán, tồn kho và nhà cung cấp của chi nhánh bạn chọn để tính toán nhập hàng — không thu thập danh bạ khách mua lẻ.",
+      "Hệ thống chỉ xử lý mã hàng, hóa đơn bán, tồn kho và giá nhập để tính toán nhu cầu — tự động bỏ qua thông tin cá nhân của khách mua lẻ.",
   },
   {
     icon: Lock,
     title: "Tách riêng dữ liệu từng cửa hàng",
     detail:
-      "Khóa kết nối KiotViet được mã hóa khi lưu trữ; dữ liệu bán hàng và lịch sử đơn của mỗi cửa hàng được quản lý tách biệt.",
+      "Dữ liệu bán hàng, tệp Excel tải lên và khóa kết nối của mỗi cửa hàng được lưu tách biệt và mã hóa an toàn.",
   },
   {
     icon: ShieldCheck,
     title: "Bạn toàn quyền kiểm soát Trợ lý AI",
     detail:
-      "Chủ tiệm có thể bật chế độ Ẩn giá vốn, chuyển về Chế độ cơ bản hoặc xem lại toàn bộ nhật ký sử dụng bất cứ lúc nào trong Tài khoản.",
+      "Chủ tiệm có thể bật chế độ Ẩn giá vốn, tắt/mở tính năng AI hoặc xem lại nhật ký sử dụng bất cứ lúc nào trong phần Cài đặt.",
   },
   {
-    icon: SlidersHorizontal,
-    title: "Chủ tiệm luôn là người chốt cuối cùng",
+    icon: FileSpreadsheet,
+    title: "Chủ tiệm luôn là người chốt đơn cuối cùng",
     detail:
-      "Hệ thống chỉ tạo phiếu nhập tạm trên KiotViet sau khi bạn xác nhận trong hộp thoại kiểm tra — không tự hoàn tất nhập kho.",
+      "Mọi gợi ý nhập hàng đều ở trạng thái bản nháp để bạn kiểm tra và điều chỉnh — hệ thống không tự đặt hàng hay tự nhập kho.",
   },
 ];
 
@@ -241,6 +311,8 @@ const FALLBACK_PRICING_QUERY_CLIENT = new QueryClient({
 export function LandingPage() {
   const [selectedPresetId, setSelectedPresetId] = useState<SampleBudgetPreset["id"]>("5m");
   const [showAllSampleItems, setShowAllSampleItems] = useState(false);
+  const [activeShowcaseId, setActiveShowcaseId] =
+    useState<(typeof SHOWCASE_SCREENS)[number]["id"]>("dashboard");
 
   const existingQueryClient = useContext(QueryClientContext);
   const pricingQuery = useQuery<PricingResponse>(
@@ -302,42 +374,43 @@ export function LandingPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             <div className="lg:col-span-6 space-y-5 sm:space-y-6">
               <p className="text-xs sm:text-[13px] font-semibold uppercase tracking-[0.04em] text-[#E4F3EB]">
-                Dành cho cửa hàng đang dùng KiotViet
+                Trợ lý dự báo bán hàng &amp; quyết định nhập hàng
               </p>
 
               <h1 className="text-[28px] sm:text-[38px] font-semibold tracking-[-0.02em] leading-[1.16] text-[#FFFFFF]">
-                Biết cần nhập hàng gì, nhập bao nhiêu — vừa đúng số vốn bạn có.
+                Biết sắp tới bán được bao nhiêu và nên nhập gì với số vốn bạn có.
               </h1>
 
               <p className="text-[15px] sm:text-base text-[#E4F3EB] leading-relaxed max-w-[520px]">
-                Kết nối cửa hàng KiotViet, xem gợi ý nhập hàng dựa trên doanh số và tồn kho thực tế.
-                Bạn duyệt đơn, RetailPilot AI tạo phiếu nhập tạm trực tiếp trên KiotViet.
+                Dùng được với KiotViet, Sapo, MISA eShop, Sổ Bán Hàng, iPOS hoặc tệp Excel có sẵn.
+                Xem dự báo nhu cầu, phát hiện hàng sắp hết và lập đơn nhập gửi nhà cung cấp trong vài phút.
               </p>
 
-              <div className="flex flex-col sm:flex-row gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-3 pt-1">
                 <Link
-                  to="/register"
-                  className="min-h-[46px] px-6 rounded-[10px] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors duration-150"
+                  to="/demo"
+                  className="min-h-[46px] px-5 rounded-[10px] bg-[#FFFFFF] hover:bg-[#EBF4EF] text-[#0F7B4F] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors duration-150"
                 >
-                  <span>Dùng thử miễn phí {trialDays} ngày</span>
-                  <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                  <Play className="w-4 h-4 fill-current shrink-0" aria-hidden="true" />
+                  <span>Xem thử cửa hàng mẫu</span>
                 </Link>
                 <Link
-                  to="/pricing"
-                  className="min-h-[46px] px-5 rounded-[10px] bg-[#0B613E] hover:bg-[#094F32] text-[#FFFFFF] border border-[#FFFFFF]/20 text-sm font-medium inline-flex items-center justify-center transition-colors duration-150"
+                  to="/register"
+                  className="min-h-[46px] px-5 rounded-[10px] bg-[#0B613E] hover:bg-[#094F32] text-[#FFFFFF] border border-[#FFFFFF]/25 text-sm font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors duration-150"
                 >
-                  Xem bảng giá
+                  <span>Dùng thử {trialDays} ngày</span>
+                  <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
                 </Link>
               </div>
 
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[13px] text-[#E4F3EB]">
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                  <span>Không cần thẻ thanh toán</span>
+                  <span>Vào xem thử ngay, không cần đăng ký</span>
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
-                  <span>Kết nối KiotViet trong 2 phút</span>
+                  <span>Hỗ trợ KiotViet &amp; tệp Excel / CSV</span>
                 </span>
               </div>
             </div>
@@ -480,24 +553,141 @@ export function LandingPage() {
           </div>
         </section>
 
-        {/* 3 Crisp Shop-Owner Benefits */}
+        {/* Real Product Screenshots Showcase + Interactive Sandbox CTA */}
+        <section
+          aria-label="Giao diện thực tế của RetailPilot AI"
+          className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[16px] p-5 sm:p-8 space-y-6"
+        >
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="max-w-[640px] space-y-1.5">
+              <p className="text-xs font-semibold uppercase tracking-[0.04em] text-[#0F7B4F]">
+                Giao diện thực tế trong ứng dụng
+              </p>
+              <h2 className="text-2xl font-semibold tracking-[-0.015em] text-[#111C16]">
+                Xem tận mắt 4 màn hình cốt lõi — hoặc bấm thử ngay không cần đăng ký
+              </h2>
+              <p className="text-sm text-[#526058] leading-relaxed">
+                Toàn bộ ảnh chụp dưới đây được lấy trực tiếp từ ứng dụng đang chạy với bộ dữ liệu
+                cửa hàng tạp hóa mẫu 7,5 tháng.
+              </p>
+            </div>
+            <Link
+              to="/demo"
+              className="min-h-[42px] px-4 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Play className="w-3.5 h-3.5 fill-current shrink-0" aria-hidden="true" />
+              <span>Mở cửa hàng mẫu để bấm thử</span>
+            </Link>
+          </div>
+
+          <div
+            role="tablist"
+            aria-label="Chọn màn hình thực tế"
+            className="grid grid-cols-2 lg:grid-cols-4 gap-2"
+          >
+            {SHOWCASE_SCREENS.map((screen) => {
+              const Icon = screen.icon;
+              const isActive = screen.id === activeShowcaseId;
+              return (
+                <button
+                  key={screen.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setActiveShowcaseId(screen.id)}
+                  className={`min-h-[42px] px-3.5 rounded-[10px] border text-left text-xs sm:text-[13px] font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer ${
+                    isActive
+                      ? "bg-[#EBF4EF] border-[#0F7B4F] text-[#0F7B4F]"
+                      : "bg-[#F6F7F6] border-[#E3E7E4] text-[#526058] hover:bg-[#FFFFFF] hover:text-[#111C16]"
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                  <span className="truncate">{screen.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {(() => {
+            const activeScreen =
+              SHOWCASE_SCREENS.find((s) => s.id === activeShowcaseId) ?? SHOWCASE_SCREENS[0];
+            return (
+              <div className="space-y-3">
+                <div className="rounded-[12px] border border-[#E3E7E4] bg-[#F6F7F6] overflow-hidden shadow-[0_6px_24px_rgba(17,28,22,0.06)]">
+                  <img
+                    src={activeScreen.image}
+                    alt={activeScreen.title}
+                    loading="lazy"
+                    className="w-full h-auto block"
+                  />
+                </div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                  <div className="space-y-0.5 min-w-0">
+                    <p className="text-sm font-semibold text-[#111C16]">{activeScreen.title}</p>
+                    <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
+                      {activeScreen.caption}
+                    </p>
+                  </div>
+                  <Link
+                    to="/demo"
+                    className="text-xs sm:text-sm font-semibold text-[#0F7B4F] hover:text-[#0B613E] inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <span>Tự bấm thử màn hình này</span>
+                    <ArrowRight className="w-3.5 h-3.5" strokeWidth={1.8} aria-hidden="true" />
+                  </Link>
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* Honest, Verifiable Benchmark Proof (Explicitly labeled as sample dataset) */}
+          <div className="pt-6 border-t border-[#E3E7E4] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-base font-semibold text-[#111C16]">
+                Kết quả kiểm chứng kỹ thuật trên bộ dữ liệu mẫu
+              </h3>
+              <span className="px-2.5 py-1 rounded-[7px] bg-[#F6F7F6] border border-[#E3E7E4] text-[11px] font-medium text-[#526058]">
+                Số liệu kiểm thử nội bộ · Không phải đánh giá khách hàng thật
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {BENCHMARK_PROOFS.map((proof) => (
+                <div
+                  key={proof.label}
+                  className="rounded-[12px] bg-[#F8FAF9] border border-[#E3E7E4] p-4 space-y-1.5"
+                >
+                  <p className="text-2xl font-bold text-[#0F7B4F] tnum leading-tight">
+                    {proof.value}
+                  </p>
+                  <p className="text-sm font-semibold text-[#111C16]">{proof.label}</p>
+                  <p className="text-xs text-[#526058] leading-relaxed">{proof.detail}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* 4 Core Questions RetailPilot AI Answers */}
         <section className="space-y-6">
-          <div className="max-w-[580px] space-y-1.5">
+          <div className="max-w-[640px] space-y-1.5">
             <h2 className="text-2xl font-semibold tracking-[-0.015em] text-[#111C16]">
-              Giúp chủ tiệm quyết định nhập hàng nhanh và chắc vốn hơn
+              Trả lời gọn 4 câu hỏi quan trọng nhất của chủ cửa hàng
             </h2>
             <p className="text-sm sm:text-base text-[#526058] leading-relaxed">
-              Mọi con số đều trình bày dễ hiểu, xem gọn trên điện thoại ngay tại quầy.
+              Không thay thế phần mềm bán hàng của bạn — RetailPilot AI tập trung giúp bạn dự báo
+              sức bán và quyết định nhập hàng chắc vốn hơn mỗi tuần.
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {BENEFITS.map(({ icon: Icon, title, description }) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5">
+            {CORE_QUESTIONS.map(({ icon: Icon, title, description }) => (
               <article
                 key={title}
-                className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] p-6 flex flex-col gap-2.5"
+                className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[12px] p-5 sm:p-6 flex flex-col gap-2.5"
               >
-                <Icon className="w-5 h-5 text-[#0F7B4F] shrink-0" strokeWidth={1.5} aria-hidden="true" />
+                <span className="w-9 h-9 rounded-[9px] bg-[#EBF4EF] text-[#0F7B4F] inline-flex items-center justify-center shrink-0">
+                  <Icon className="w-4.5 h-4.5" strokeWidth={1.6} aria-hidden="true" />
+                </span>
                 <h3 className="text-base font-semibold text-[#111C16] leading-snug pt-0.5">
                   {title}
                 </h3>
@@ -514,11 +704,10 @@ export function LandingPage() {
         >
           <div className="space-y-1">
             <h2 className="text-2xl font-semibold tracking-[-0.015em] text-[#111C16]">
-              3 bước để nhập hàng thông minh hơn
+              3 bước để lên đơn nhập hàng chắc vốn hơn
             </h2>
             <p className="text-sm text-[#526058]">
-              Kết nối một lần, duyệt đơn theo vốn có sẵn và tạo phiếu tạm ngay trên máy tính hoặc
-              điện thoại.
+              Bắt đầu bằng dữ liệu từ phần mềm bán hàng hiện có, không cần nhập lại danh mục thủ công.
             </p>
           </div>
 
@@ -598,7 +787,7 @@ export function LandingPage() {
                   <span className="text-xs font-normal text-[#526058]"> / {trialDays} ngày</span>
                 </p>
                 <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
-                  Đầy đủ tính năng cho 1 chi nhánh KiotViet và 100 lượt Trợ lý AI trong {trialDays} ngày.
+                  Đầy đủ tính năng cho 1 cửa hàng (KiotViet hoặc Excel / CSV) và 100 lượt Trợ lý AI trong {trialDays} ngày.
                 </p>
               </div>
               <Link
@@ -619,7 +808,7 @@ export function LandingPage() {
                   <span className="text-xs font-normal text-[#526058]"> / tháng</span>
                 </p>
                 <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
-                  Đồng bộ KiotViet mỗi đêm, tối ưu đơn nhập theo vốn và 1.000 lượt Trợ lý AI mỗi tháng.
+                  Dự báo nhu cầu, gợi ý nhập hàng theo vốn (hỗ trợ KiotViet &amp; Excel / CSV) và 1.000 lượt Trợ lý AI mỗi tháng.
                 </p>
               </div>
               <Link
@@ -647,7 +836,7 @@ export function LandingPage() {
                   <span className="text-xs font-normal text-[#526058]"> / năm</span>
                 </p>
                 <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
-                  Toàn bộ quyền lợi Gói tháng trong 12 tháng kèm hỗ trợ thiết lập kết nối KiotViet ban đầu.
+                  Toàn bộ quyền lợi Gói tháng trong 12 tháng kèm hỗ trợ thiết lập dữ liệu ban đầu cho cửa hàng.
                 </p>
               </div>
               <Link
@@ -667,8 +856,8 @@ export function LandingPage() {
               Bắt đầu lên đơn nhập hàng vừa đúng số vốn bạn có
             </h2>
             <p className="text-sm text-[#526058] leading-relaxed">
-              Dùng thử miễn phí {trialDays} ngày đầy đủ tính năng cho 1 chi nhánh KiotViet. Không cần thẻ
-              thanh toán, không tự động thu phí.
+              Dùng thử miễn phí {trialDays} ngày đầy đủ tính năng cho cửa hàng của bạn. Hỗ trợ kết nối
+              KiotViet hoặc nhập tệp Excel / CSV — không cần thẻ thanh toán.
             </p>
           </div>
 

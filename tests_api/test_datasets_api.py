@@ -599,7 +599,7 @@ def test_expired_store_gets_402_on_upload_and_cross_tenant_datasets_isolated(
     nf_resp = client.post(
         "/api/v1/datasets/upload",
         headers=h2,
-        data={"pos_source": "kiotviet", "branch": "Tiệm B"},
+        data={"pos_source": "sapo"},
         files={
             "sales_file": (sales_file[0], sales_file[1], "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
             "stock_file": ("bad_stock.xlsx", mismatched_stock, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
@@ -653,7 +653,8 @@ def test_mapped_alias_collision_and_semicolon_csv_with_banner(
     assert sales_hdrs[:7] == ["Ngày bán", "Mã hóa đơn", "Mã hàng", "Tên hàng", "ĐVT", "Số lượng", "Thành tiền"]
     assert "Ngày in" not in sales_hdrs
     assert "Mã sản phẩm" not in sales_hdrs
-    assert "Ghi chú" in sales_hdrs
+    # Milestone 1 strict PII allowlist: unmapped free-text/PII columns (including "Ghi chú") are stripped.
+    assert "Ghi chú" not in sales_hdrs
 
     wb_stock = openpyxl.load_workbook(io.BytesIO(norm_stock_bytes), data_only=True)
     stock_hdrs = [c.value for c in wb_stock.active[1]]

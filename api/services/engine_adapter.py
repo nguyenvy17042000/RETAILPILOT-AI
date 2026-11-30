@@ -18,7 +18,7 @@ from src.analytics import (
     detect_anomalies,
     forecast_unit_key,
 )
-from src.cleaner import CleanDataset, ingest_files
+from src.cleaner import CleanDataset, build_coverage_metadata, ingest_files
 from src.forecasting import ForecastResult, run_forecasting_pipeline
 from src.optimizer import SkuInputItem
 from src.planning_inputs import (
@@ -54,6 +54,11 @@ class AnalysisBundle:
     reconciliation_issues: list[dict]
     warnings: list[str]
     snapshot_dict: dict
+    coverage_status: str = "insufficient"
+    readiness_status: str = "insufficient"
+    observed_sales_days: int = 0
+    sales_coverage_start: str | None = None
+    sales_coverage_end: str | None = None
 
 
 def _json_safe(value: Any) -> Any:
@@ -215,6 +220,17 @@ def _empty_snapshot(warnings: list[str]) -> dict:
         "inventory_confirmed": False,
         "purchase_terms_confirmed": False,
         "warnings": warnings,
+        "coverage": {},
+        "forecast_readiness": {
+            "readiness_status": "insufficient",
+            "readiness_label": "Chưa đủ dữ liệu bán hàng",
+            "readiness_reason": "Chưa có dữ liệu hóa đơn hợp lệ để lập dự báo.",
+            "complete_months_count": 0,
+            "observed_sales_days": 0,
+            "coverage_status": "insufficient",
+            "sku_tier_counts": {},
+            "by_sku": {},
+        },
     })
 
 
@@ -263,6 +279,113 @@ def _safe_parse_input(
         return None, _failed_or_needs_fix_bundle(
             "failed", sha256, has_terms, [msg], [{"File": filename, "Dòng": None, "Mã hàng": None, "Cần xử lý": msg}]
         )
+
+
+def evaluate_forecast_readiness(
+    *,
+    complete_months_count: int,
+    observed_sales_days: int,
+    coverage_status: str,
+    ml_available: bool = False,
+    sku_rows: list[dict] | None = None,
+    fc_rows: list[dict] | None = None,
+) -> dict[str, Any]:
+    """Classify store and per-SKU forecast readiness in plain Vietnamese without technical jargon."""
+    if observed_sales_days < 14 and (complete_months_count == 0 or coverage_status != "verified_complete"):
+        readiness_status = "insufficient"
+        readiness_label = "Chưa đủ lịch sử bán hàng"
+        readiness_reason = (
+            f"Cửa hàng mới có {observed_sales_days} ngày phát sinh hóa đơn "
+            "(cần tối thiểu 14 ngày để ước tính nhanh đáng tin cậy)."
+        )
+    elif complete_months_count == 0:
+        readiness_status = "short_history"
+        readiness_label = "Ước tính nhanh từ dữ liệu ngắn ngày"
+        readiness_reason = (
+            f"Đã ghi nhận {observed_sales_days} ngày bán hàng nhưng chưa đủ 1 tháng hóa đơn đầy đủ."
+        )
+    elif complete_months_count >= 6 and ml_available:
+        readiness_status = "full_model"
+        readiness_label = "Sẵn sàng dự báo đầy đủ đa tháng"
+        readiness_reason = (
+            f"Đã có {complete_months_count} tháng hóa đơn đầy đủ để phân tích xu hướng và mùa vụ."
+        )
+    else:
+        readiness_status = "statistical_baseline"
+        readiness_label = "Dự báo theo trung bình các tháng gần đây"
+        if complete_months_count < 6:
+            readiness_reason = (
+                f"Đang tính theo {complete_months_count} tháng hóa đơn đầy đủ. "
+                "Khi tích lũy từ 6 tháng trở lên, dự báo sẽ tính thêm mùa vụ sát hơn."
+            )
+        else:
+            readiness_reason = (
+                f"Đang dùng bình quân ổn định trên {complete_months_count} tháng hóa đơn đầy đủ."
+            )
+
+    if coverage_status == "verified_complete":
+        verification_note = "Khoảng dữ liệu đã có xác nhận đầy đủ theo ngày bắt đầu và kết thúc."
+    elif coverage_status == "observed_span_complete":
+        verification_note = (
+            "Độ đầy đủ tháng được ước tính từ các ngày xuất hiện trong file; "
+            "chưa có xác nhận bao phủ trọn kỳ từ phần mềm bán hàng."
+        )
+    else:
+        verification_note = "Dữ liệu hiện có chưa bao phủ đủ ít nhất một tháng trọn vẹn."
+
+    fc_by_sku = {str(r.get("sku")): r for r in (fc_rows or []) if isinstance(r, dict) and r.get("sku")}
+    by_sku: dict[str, dict[str, Any]] = {}
+    tier_counts: dict[str, int] = {
+        "insufficient": 0,
+        "short_history": 0,
+        "statistical_baseline": 0,
+        "full_model": 0,
+    }
+    for s_row in sku_rows or []:
+        if not isinstance(s_row, dict) or not s_row.get("sku"):
+            continue
+        sku = str(s_row["sku"])
+        fc = fc_by_sku.get(sku) or {}
+        sku_months = int(fc.get("active_complete_months") or s_row.get("active_complete_months") or 0)
+        tier_code = str(fc.get("tier_code") or "").strip().upper()
+        sel_src = str(fc.get("selected_source") or "").casefold()
+
+        if observed_sales_days < 14 and (complete_months_count == 0 or coverage_status != "verified_complete"):
+            sku_tier = "insufficient"
+        elif complete_months_count == 0:
+            sku_tier = "short_history"
+        elif tier_code == "A" or (
+            sku_months >= 6
+            and bool(fc)
+            and "fallback" not in sel_src
+            and "baseline" not in sel_src
+            and "cơ sở" not in sel_src
+        ):
+            sku_tier = "full_model"
+        elif sku_months >= 1:
+            sku_tier = "statistical_baseline"
+        elif float(s_row.get("partial_month_actual") or 0.0) > 0:
+            sku_tier = "short_history"
+        else:
+            sku_tier = "insufficient"
+
+        tier_counts[sku_tier] = tier_counts.get(sku_tier, 0) + 1
+        by_sku[sku] = {
+            "readiness_status": sku_tier,
+            "active_complete_months": sku_months,
+        }
+
+    return {
+        "readiness_status": readiness_status,
+        "readiness_label": readiness_label,
+        "readiness_reason": readiness_reason,
+        "verification_note": verification_note,
+        "complete_months_count": int(complete_months_count),
+        "observed_sales_days": int(observed_sales_days),
+        "coverage_status": coverage_status,
+        "sku_tier_counts": tier_counts,
+        "by_sku": by_sku,
+    }
 
 
 def _serialize_forecast_payload(
@@ -346,13 +469,26 @@ def run_upload_analysis(
     terms_file: tuple[str, bytes] | None = None,
     declared_branch: str = "",
     declared_date: str | None = None,
+    *,
+    keep_suspected_duplicates: bool = True,
+    sales_coverage_start: str | None = None,
+    sales_coverage_end: str | None = None,
 ) -> AnalysisBundle:
     """Run full cleaning, reconciliation, analytics, and forecasting pipeline for uploaded files."""
     sha256 = _compute_bundle_sha256(sales_file, stock_file, terms_file)
     has_terms = terms_file is not None
 
     sales_ds, err_bundle = _safe_parse_input(
-        lambda: ingest_files(sales_file), sales_file[0], "file hóa đơn", sha256, has_terms
+        lambda: ingest_files(
+            sales_file,
+            keep_suspected_duplicates=keep_suspected_duplicates,
+            sales_coverage_start=sales_coverage_start,
+            sales_coverage_end=sales_coverage_end,
+        ),
+        sales_file[0],
+        "file hóa đơn",
+        sha256,
+        has_terms,
     )
     if err_bundle is not None:
         return err_bundle
@@ -393,16 +529,33 @@ def run_upload_analysis(
     sku_df = build_sku_summary(sales_ds)
     anomalies = detect_anomalies(sales_ds)
     overview_stats, _ = build_overview_stats(sales_ds, monthly_df, sku_df, anomalies)
+    acct = sales_ds.sales_accounting or {}
+    acct_totals = dict(acct.get("totals") or {})
+    overview_stats["sales_accounting"] = acct_totals
+    overview_stats["sales_accounting_by_sku"] = list((acct.get("by_sku") or {}).values())
+    overview_stats["sales_accounting_by_sku_date"] = list(acct.get("by_sku_date") or [])
 
     sales_units = _sales_units_by_sku(sales_ds)
     matched_stock, stock_values = _match_stock_records(sales_units, stock_pf, rec, branch_conflict)
 
     sku_rows = sku_df.to_dict(orient="records") if len(sku_df) > 0 else []
     sku_rows_by_sku = {str(r["sku"]): r for r in sku_rows}
+    acct_by_sku = acct.get("by_sku") or {}
     for row in sku_rows:
         qty = float(row.get("total_qty") or 0.0)
         rev = float(row.get("total_revenue") or 0.0)
         row["avg_unit_price"] = (rev / qty) if qty > 0 else float(row.get("ref_price") or 0.0)
+        s_acct = acct_by_sku.get(str(row.get("sku_norm") or "").lower()) or acct_by_sku.get(
+            str(row.get("sku") or "").lower()
+        )
+        if s_acct:
+            row["gross_sales_qty"] = float(s_acct["gross_sales_qty"])
+            row["returned_qty"] = float(s_acct["returned_qty"])
+            row["net_sales_qty"] = float(s_acct["net_sales_qty"])
+            row["gross_revenue"] = float(s_acct["gross_revenue"])
+            row["return_amount"] = float(s_acct["return_amount"])
+            row["net_revenue"] = float(s_acct["net_revenue"])
+            row["forecast_target_qty"] = float(s_acct["forecast_target_qty"])
 
     if branch_conflict:
         ready_skus: list[str] = []
@@ -469,6 +622,28 @@ def run_upload_analysis(
     status: Literal["ready", "needs_fix", "failed"] = "ready" if len(ready_skus) >= 1 else "needs_fix"
 
     forecast_payload = _serialize_forecast_payload(fc_res, active_days, short_history_fallback)
+    coverage_meta = dict(
+        sales_ds.coverage_metadata
+        or build_coverage_metadata(
+            sales_ds.clean_df,
+            sales_coverage_start=sales_coverage_start,
+            sales_coverage_end=sales_coverage_end,
+        )
+    )
+    observed_sales_days = int(coverage_meta.get("observed_sales_days") or 0)
+    cov_status = str(coverage_meta.get("coverage_status") or "insufficient")
+    readiness = evaluate_forecast_readiness(
+        complete_months_count=len(forecast_payload.get("complete_months") or []),
+        observed_sales_days=observed_sales_days,
+        coverage_status=cov_status,
+        ml_available=bool(forecast_payload.get("ml_available", False)),
+        sku_rows=sku_rows,
+        fc_rows=forecast_payload.get("sku_forecasts") or [],
+    )
+    overview_stats["coverage"] = coverage_meta
+    overview_stats["forecast_readiness"] = {k: v for k, v in readiness.items() if k != "by_sku"}
+    forecast_payload["readiness"] = readiness
+
     stock_and_terms_payload = {
         "ready_skus": ready_skus,
         "stock_values": stock_values,
@@ -491,6 +666,8 @@ def run_upload_analysis(
         "inventory_confirmed": inv_confirmed,
         "purchase_terms_confirmed": purchase_terms_confirmed,
         "warnings": warnings,
+        "coverage": coverage_meta,
+        "forecast_readiness": readiness,
     })
 
     return AnalysisBundle(
@@ -506,6 +683,11 @@ def run_upload_analysis(
         reconciliation_issues=_json_safe(rec.issues),
         warnings=list(warnings),
         snapshot_dict=snapshot_dict,
+        coverage_status=cov_status,
+        readiness_status=str(readiness["readiness_status"]),
+        observed_sales_days=observed_sales_days,
+        sales_coverage_start=coverage_meta.get("coverage_start"),
+        sales_coverage_end=coverage_meta.get("coverage_end"),
     )
 
 

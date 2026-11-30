@@ -19,6 +19,7 @@ from api.auth import (
 from api.db import get_db
 from api.models import (
     ChatSession,
+    DatasetUpload,
     PaymentOrder,
     PaymentTransaction,
     PosConnection,
@@ -29,6 +30,7 @@ from api.models import (
     User,
     utcnow,
 )
+from api.routers.auth import _serialize_store_out
 from api.schemas import (
     MorningDigestPreviewOut,
     MorningDigestSendOut,
@@ -88,6 +90,19 @@ def _build_onboarding_status(db: Session, user: User, store: Store) -> Onboardin
         and not bool(store.is_demo_mode)
         and store.active_upload_id is not None
     )
+    active_real_upload = (
+        db.scalar(
+            select(DatasetUpload.id).where(
+                DatasetUpload.id == store.active_upload_id,
+                DatasetUpload.store_id == store.id,
+                DatasetUpload.is_demo.is_(False),
+                DatasetUpload.status == "ready",
+            )
+        )
+        if store.active_upload_id is not None and not bool(store.is_demo_mode)
+        else None
+    )
+    has_real_dataset = active_real_upload is not None
 
     first_order_completed = (
         db.scalar(
@@ -113,16 +128,16 @@ def _build_onboarding_status(db: Session, user: User, store: Store) -> Onboardin
         ),
         OnboardingStepOut(
             key="connect_kiotviet",
-            title="Kết nối KiotViet & đồng bộ dữ liệu thật",
-            description="Liên kết gian hàng để kéo tồn kho, hóa đơn và kích hoạt 14 ngày dùng thử.",
-            completed=kiotviet_completed,
-            action_label="Kết nối ngay",
+            title="Thêm dữ liệu cửa hàng (KiotViet hoặc Excel/CSV)",
+            description="Kết nối tự động KiotViet hoặc tải tệp bán hàng từ Sapo, MISA, Excel để kích hoạt 14 ngày dùng thử.",
+            completed=kiotviet_completed or has_real_dataset,
+            action_label="Thêm dữ liệu",
             action_url="/app/connect",
         ),
         OnboardingStepOut(
             key="first_order",
             title="Xác nhận đơn nhập hàng đầu tiên",
-            description="Tối ưu số lượng nhập theo vốn và xuất file nhập hàng KiotViet hoặc Zalo.",
+            description="Tối ưu số lượng nhập theo vốn và xuất file nhập hàng hoặc gửi Zalo nhà cung cấp.",
             completed=first_order_completed,
             action_label="Lên đơn nhập",
             action_url="/app/orders",
@@ -152,9 +167,12 @@ def _build_onboarding_status(db: Session, user: User, store: Store) -> Onboardin
 
 
 @router.get("/store", response_model=StoreOut)
-def get_store(store: Store = Depends(get_current_store)) -> StoreOut:
+def get_store(
+    store: Store = Depends(get_current_store),
+    db: Session = Depends(get_db),
+) -> StoreOut:
     """Return the authenticated tenant store profile and preferences."""
-    return StoreOut.model_validate(store)
+    return _serialize_store_out(db, store)
 
 
 @router.get("/store/onboarding", response_model=OnboardingStatusOut)
@@ -203,7 +221,7 @@ def update_store(
     db.add(store)
     db.commit()
     db.refresh(store)
-    return StoreOut.model_validate(store)
+    return _serialize_store_out(db, store)
 
 
 @router.get("/store/morning-digest/preview", response_model=MorningDigestPreviewOut)
