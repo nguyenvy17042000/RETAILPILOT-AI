@@ -1,6 +1,7 @@
 """Shared POS sync executor and automated nightly scheduler (UTC+7 Vietnam time)."""
 from __future__ import annotations
 
+import copy
 from datetime import date, datetime, timedelta, timezone
 import logging
 import math
@@ -20,6 +21,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from api.auth import as_utc, effective_subscription_status
 from api.config import Settings
 from api.models import (
+    AnalysisSnapshot,
     DatasetUpload,
     PosConnection,
     PurchaseOrder,
@@ -126,6 +128,23 @@ def _load_previous_pos_sales_bytes(
     )
 
 
+def _find_ready_demo_template(db: Session) -> tuple[DatasetUpload, AnalysisSnapshot] | None:
+    """Return an existing ready 7.5-month demo upload & snapshot to clone in O(1) without recomputing ML."""
+    rows = db.execute(
+        select(DatasetUpload, AnalysisSnapshot)
+        .join(AnalysisSnapshot, AnalysisSnapshot.upload_id == DatasetUpload.id)
+        .where(
+            DatasetUpload.is_demo.is_(True),
+            DatasetUpload.status == "ready",
+        )
+        .order_by(DatasetUpload.id.desc())
+        .limit(1)
+    ).first()
+    if rows is None:
+        return None
+    return rows[0], rows[1]
+
+
 def activate_store_demo_dataset(
     *,
     db: Session,
@@ -135,6 +154,70 @@ def activate_store_demo_dataset(
 ) -> PosSyncRunResponse:
     """Activate built-in 7.5-month grocery demo dataset before live KiotViet connection."""
     now = as_utc(now_utc) or utcnow()
+
+    # Fast path: clone an existing ready demo DatasetUpload & AnalysisSnapshot so onboarding never blocks ~25s on ML.
+    template = _find_ready_demo_template(db)
+    if template is not None:
+        tpl_upload, tpl_snap = template
+        upload = DatasetUpload(
+            store_id=store.id,
+            pos_source="kiotviet",
+            is_demo=True,
+            status="ready",
+            data_sha256=tpl_upload.data_sha256,
+            filenames_json=copy.deepcopy(tpl_upload.filenames_json or {}),
+            storage_dir="",  # Never share disk/R2 storage_dir across cloned demo stores
+            has_terms_file=bool(tpl_upload.has_terms_file),
+            inventory_confirmed=bool(tpl_upload.inventory_confirmed),
+            purchase_terms_confirmed=bool(tpl_upload.purchase_terms_confirmed),
+            reconciliation_issues_json=copy.deepcopy(tpl_upload.reconciliation_issues_json or []),
+            warnings_json=copy.deepcopy(tpl_upload.warnings_json or []),
+            import_mode="replace_all",
+            import_summary_json=copy.deepcopy(tpl_upload.import_summary_json or {}),
+            branch=tpl_upload.branch,
+            stock_date=tpl_upload.stock_date,
+            update_scope="all",
+            sales_coverage_start=tpl_upload.sales_coverage_start,
+            sales_coverage_end=tpl_upload.sales_coverage_end,
+            coverage_status=tpl_upload.coverage_status,
+            readiness_status=tpl_upload.readiness_status,
+            created_at=now,
+        )
+        db.add(upload)
+        db.flush()
+
+        db.add(
+            AnalysisSnapshot(
+                store_id=store.id,
+                upload_id=upload.id,
+                overview_json=copy.deepcopy(tpl_snap.overview_json or {}),
+                sku_summary_json=copy.deepcopy(tpl_snap.sku_summary_json or []),
+                forecast_json=copy.deepcopy(tpl_snap.forecast_json or {}),
+                stock_and_terms_json=copy.deepcopy(tpl_snap.stock_and_terms_json or {}),
+                short_history_fallback=bool(tpl_snap.short_history_fallback),
+                created_at=now,
+            )
+        )
+
+        store.active_upload_id = upload.id
+        store.dataset_version = int(store.dataset_version or 1) + 1
+        store.pos_source = "kiotviet"
+        store.is_demo_mode = True
+        db.add(store)
+        db.commit()
+        db.refresh(upload)
+
+        return PosSyncRunResponse(
+            ok=True,
+            provider="kiotviet",
+            mode="test",
+            upload_id=upload.id,
+            ready_skus_count=len(tpl_snap.sku_summary_json or []),
+            synced_at=now,
+            message="Đã bật dữ liệu tạp hóa mẫu (7,5 tháng) để bạn dùng thử trước khi kết nối KiotViet.",
+        )
+
+    # Cold-DB fallback: generate sample Excel bundle and run analysis once.
     sales_tuple, stock_tuple, terms_tuple = _generate_local_test_pos_bundle("kiotviet", store.name)
 
     norm_sales = normalize_pos_file(sales_tuple[0], sales_tuple[1], "sales", pos_source="kiotviet")
@@ -171,12 +254,17 @@ def activate_store_demo_dataset(
     db.add(upload)
     db.flush()
 
-    upload.storage_dir = persist_upload_bundle(
-        settings=settings,
-        store_id=store.id,
-        upload_id=upload.id,
-        files=disk_files,
-    )
+    try:
+        upload.storage_dir = persist_upload_bundle(
+            settings=settings,
+            store_id=store.id,
+            upload_id=upload.id,
+            files=disk_files,
+        )
+    except Exception as exc:
+        logger.warning("Demo bundle storage persist skipped for store %s: %s", store.id, exc)
+        upload.storage_dir = ""
+
     db.add(
         build_snapshot_from_dict(
             store.id,
