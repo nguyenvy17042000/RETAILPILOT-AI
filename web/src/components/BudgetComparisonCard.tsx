@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowRight, Loader2, Scale } from "lucide-react";
-import { useEffect, useState } from "react";
+import { ArrowRight, Loader2, Plus, Scale } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import {
   apiRequest,
@@ -19,6 +19,15 @@ export interface BudgetComparisonCardProps {
   isInsideModal?: boolean;
 }
 
+function formatDigits(val: number): string {
+  return val > 0 ? Math.round(val).toLocaleString("vi-VN") : "";
+}
+
+function parseDigits(raw: string): number {
+  const digits = raw.replace(/\D/g, "");
+  return digits ? Number(digits) : 0;
+}
+
 export function BudgetComparisonCard({
   horizonDays,
   riskLevel,
@@ -28,14 +37,26 @@ export function BudgetComparisonCard({
   compact = false,
   isInsideModal = false,
 }: BudgetComparisonCardProps) {
+  const [customBudgets, setCustomBudgets] = useState<number[] | null>(null);
+  const [customInput, setCustomInput] = useState<string>("");
+  const [pendingFocusBudget, setPendingFocusBudget] = useState<number | null>(null);
+
   const compareQuery = useQuery<OrderCompareBudgetsResponse>({
-    queryKey: ["orders-compare-budgets", horizonDays, riskLevel],
+    queryKey: [
+      "orders-compare-budgets",
+      horizonDays,
+      riskLevel,
+      customBudgets ? customBudgets.join(",") : "default",
+    ],
     queryFn: () =>
       apiRequest<OrderCompareBudgetsResponse>("/api/v1/orders/compare-budgets", {
         method: "POST",
         json: {
           horizon_days: horizonDays,
           risk_level: riskLevel,
+          ...(customBudgets && customBudgets.length >= 2
+            ? { budgets_vnd: customBudgets }
+            : {}),
         },
       }),
     enabled,
@@ -51,18 +72,48 @@ export function BudgetComparisonCard({
     if (tiers.length === 0) {
       return;
     }
-    // Highlight the tier closest to the currently selected order budget
+    const targetBudget = pendingFocusBudget ?? currentBudgetVnd;
     let bestIdx = Math.min(1, tiers.length - 1);
     let bestDiff = Number.POSITIVE_INFINITY;
     tiers.forEach((t, idx) => {
-      const diff = Math.abs(t.budget_vnd - currentBudgetVnd);
+      const diff = Math.abs(t.budget_vnd - targetBudget);
       if (diff < bestDiff) {
         bestDiff = diff;
         bestIdx = idx;
       }
     });
     setSelectedIdx(bestIdx);
-  }, [tiers, currentBudgetVnd]);
+    if (pendingFocusBudget !== null && bestDiff < 10_000) {
+      setPendingFocusBudget(null);
+    }
+  }, [tiers, currentBudgetVnd, pendingFocusBudget]);
+
+  const handleAddCustomBudget = (e: FormEvent) => {
+    e.preventDefault();
+    const amount = parseDigits(customInput);
+    if (amount < 100_000) {
+      return;
+    }
+    const existing = tiers.map((t) => Math.round(t.budget_vnd));
+    const alreadyExists = existing.some((v) => Math.abs(v - amount) < 10_000);
+    if (alreadyExists) {
+      setPendingFocusBudget(amount);
+      setCustomInput("");
+      return;
+    }
+    const merged = [...existing, amount].sort((a, b) => a - b);
+    // Keep at most 6 budgets (backend max_length=6), always preserving the newly added amount
+    const trimmed =
+      merged.length <= 6
+        ? merged
+        : [
+            ...merged.filter((v) => v !== amount).slice(0, 5),
+            amount,
+          ].sort((a, b) => a - b);
+    setCustomBudgets(trimmed);
+    setPendingFocusBudget(amount);
+    setCustomInput("");
+  };
 
   if (!data || tiers.length === 0) {
     if (!isInsideModal) {
@@ -126,30 +177,63 @@ export function BudgetComparisonCard({
         </span>
       </div>
 
-      {/* Budget tier selector pills */}
-      <div
-        role="group"
-        aria-label="Chọn mức vốn so sánh"
-        className="flex flex-wrap items-center gap-2"
-      >
-        {tiers.map((tier, idx) => {
-          const active = idx === Math.min(selectedIdx, tiers.length - 1);
-          return (
-            <button
-              key={tier.budget_vnd}
-              type="button"
-              aria-pressed={active}
-              onClick={() => setSelectedIdx(idx)}
-              className={`min-h-[36px] px-3.5 rounded-[9px] border text-xs sm:text-[13px] font-semibold tnum transition-colors cursor-pointer ${
-                active
-                  ? "border-[#0F7B4F] bg-[#0F7B4F] text-[#FFFFFF]"
-                  : "border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-[#111C16]"
-              }`}
-            >
-              {tier.label}
-            </button>
-          );
-        })}
+      {/* Budget tier selector pills + inline custom budget input */}
+      <div className="flex flex-wrap items-center gap-2">
+        <div
+          role="group"
+          aria-label="Chọn mức vốn so sánh"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {tiers.map((tier, idx) => {
+            const active = idx === Math.min(selectedIdx, tiers.length - 1);
+            return (
+              <button
+                key={tier.budget_vnd}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setSelectedIdx(idx)}
+                className={`min-h-[36px] px-3.5 rounded-[9px] border text-xs sm:text-[13px] font-semibold tnum transition-colors cursor-pointer ${
+                  active
+                    ? "border-[#0F7B4F] bg-[#0F7B4F] text-[#FFFFFF]"
+                    : "border-[#E3E7E4] bg-[#FFFFFF] hover:bg-[#F6F7F6] text-[#111C16]"
+                }`}
+              >
+                {tier.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <form
+          onSubmit={handleAddCustomBudget}
+          className="inline-flex items-center gap-1.5"
+        >
+          <div className="relative">
+            <input
+              type="text"
+              inputMode="numeric"
+              aria-label="Nhập mức vốn muốn so sánh"
+              value={customInput}
+              onChange={(e) => {
+                const num = parseDigits(e.target.value);
+                setCustomInput(num > 0 ? formatDigits(num) : "");
+              }}
+              placeholder="Nhập vốn khác..."
+              className="w-[142px] min-h-[36px] pl-2.5 pr-6 rounded-[9px] border border-[#CFDAD4] bg-[#FFFFFF] text-xs sm:text-[13px] font-semibold text-[#111C16] tnum focus:outline-none focus:border-[#0F7B4F]"
+            />
+            <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-[#6E7B73]">
+              đ
+            </span>
+          </div>
+          <button
+            type="submit"
+            disabled={parseDigits(customInput) < 100_000 || compareQuery.isFetching}
+            className="min-h-[36px] px-3 rounded-[9px] border border-[#0F7B4F] bg-[#F2FAF6] hover:bg-[#E2F3EA] disabled:opacity-45 text-[#0F7B4F] text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+          >
+            <Plus className="w-3.5 h-3.5" strokeWidth={2} aria-hidden="true" />
+            <span>So sánh</span>
+          </button>
+        </form>
       </div>
 
       {/* Clear Active vs Previewed budget context banner */}
