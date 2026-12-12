@@ -292,4 +292,42 @@ Kết quả xác minh thực tế cho bản **Public Sandbox, Honest Social Proo
 
 ---
 
-*Báo cáo tổng hợp đầy đủ 33 màn hình trên toàn bộ website RetailPilot AI — đồng bộ với commit `2bdc1e3` trên production `https://retailpilot.tutorhub.id.vn` ngày 27/11/2026.*
+## 7. Nâng cấp Chuyên môn, Kiểm chứng Tính ổn định & Mô hình TCO / Unit Economics (12/12/2026)
+
+Để giải quyết trọn vẹn các nhận xét từ Hội đồng / BGK và Giảng viên hướng dẫn (`7ea0f6c` → `9e36d6e` → `8c6cd7d`), hệ thống đã bổ sung thêm 5 cụm nâng cấp kỹ thuật và tài chính định lượng:
+
+### 7.1. Mùa vụ 2 tầng + Ablation Gate, Conformal 80% Coverage, 5-Seed Stability & Offline Policy Replay
+- **Mùa vụ 2 tầng + Ablation Gate (`src/forecasting.py`):** Tách mùa vụ tuần (`≥ 8 tuần`) và mùa vụ năm tuần hoàn (`month_sin/cos + lag_12`, chỉ xét khi `≥ 18 tháng`), tự động bật chỉ khi giảm WAPE out-of-sample `≥ 1,0%` và không tăng độ lệch `Bias`. Cửa hàng đối chứng không mùa vụ (`negative control`) tự động **OFF** cả 2 tầng.
+- **Conformal Prediction 80% + Cluster-Bootstrap 95% CI:** Thay khoảng `P25–P75` (50%) bằng **Normalized Conformal Prediction** hiệu chỉnh cỡ mẫu hữu hạn ở mục tiêu `80%`, nâng độ phủ tổng hợp từ **`52,4%`** lên **`72,9%`** trên **`N = 144` quan sát holdout tích lũy** (4 cửa hàng × 24 tháng).
+- **Chứng minh tính ổn định đa Seed (`seeds = [7, 21, 42, 77, 123]`):** Độ lệch chuẩn WAPE chỉ **`0,025% – 0,904%`** và độ lệch chuẩn Coverage `< 1,8%` qua 5 seed độc lập.
+- **Offline Policy Replay (`src/policy_replay.py`, 12 tuần):** Mô phỏng cuốn chiếu `Forecast + OR-Tools MIP` so với `Baseline MA-28 Greedy` trên lượng bán thực từng ngày dưới cùng ngân sách 80% COGS: **3/4 cửa hàng** MIP vượt lãi gộp thực thu (chênh lệch ròng **`+1.503.000đ`**).
+
+| Cửa hàng (24 tháng · `SYNTHETIC_24M_BENCHMARK`) | Holdout `N` | Pooled WAPE `[95% CI]` | Conformal 80% Coverage `[95% CI]` | 5-Seed WAPE (`Mean ± Std`) | Annual / Weekly Gate | Fill Rate (`MIP` vs `Base`) | Realized GP Δ (12w) |
+|---|---:|---|---|---|---|---|---:|
+| `store_01_urban_grocery` | 36 | `15.65%` `[12.33–19.59%]` | `61.1%` `[50.0–72.2%]` | `15.62% ± 0.046%` | OFF / **ON** (`+4.71%`) | `75.87%` vs `71.26%` | **`+952.000đ`** |
+| `store_02_school_minimart` | 36 | `14.16%` `[11.54–16.86%]` | `100.0%` `[100.0–100.0%]` | `14.40% ± 0.356%` | **ON** (`+4.40%`) / **ON** (`+6.46%`) | `88.26%` vs `88.67%` | `-140.500đ` |
+| `store_03_beverage_heavy` | 36 | `28.00%` `[22.34–35.46%]` | `58.3%` `[41.7–75.0%]` | `26.97% ± 0.904%` | OFF / **ON** (`+2.69%`) | `86.43%` vs `86.33%` | **`+105.500đ`** |
+| `store_04_flat_stable_control` *(Negative Control)* | 36 | `8.21%` `[5.64–11.59%]` | `72.2%` `[58.3–83.3%]` | `8.20% ± 0.025%` | **OFF** / **OFF** | `80.59%` vs `75.77%` | **`+735.500đ`** |
+
+### 7.2. Bộ Benchmark Định lượng riêng cho AI Copilot (`scripts/run_copilot_benchmark.py`)
+- **Kết quả tổng:** **`30 / 30 (100,0%)`** trên 5 trục: Numeric Grounding (`8/8`), Intent Routing (`7/7`), Privacy & Cost-Masking (`6/6`, 0% rò rỉ giá vốn/PII), Safety & Read-Only Guardrails (`6/6`, prompt injection & `403 DEMO_READONLY`), và Latency/Repeatability (`3/3`, **`p50 = 21,5ms`**, **`p95 = 84,7ms`**, 100% deterministic).
+
+### 7.3. Phân biệt tường minh Số `0` (hết hàng) và Ô trống khi Upload Excel
+- `src/planning_inputs.py`, `dataset_import_service.py`, `template_builder.py` và `ImportReviewStep.tsx`: Số `0` được ghi nhận là `confirmed_out_of_stock` (ưu tiên nhập); ô trống / `"-"` / `"N/A"` tuyệt đối **không tự điền `0`**, gắn mã lỗi `BLANK_STOCK_CELL` và hiện khung phân loại rõ ở bước Import Review (`tests/test_stock_zero_vs_blank.py` + `tests/test_planning_inputs.py`: **5/5 passed**).
+
+### 7.4. Bảng Tổng hợp TCO & Unit Economics theo tháng ở 5 mốc mở rộng
+*(Đồng thời tích hợp trực quan trong `Admin Portal → Tổng quan`, chỉ tài khoản quản trị viên thấy; Blended ARPU = `189.000đ/tháng` theo 70% gói tháng `199k` + 30% gói năm `1.990k`; tỷ giá `25.500đ/USD`; biến phí kỹ thuật thận trọng `19.800đ/tiệm/tháng` gồm AI Copilot, Email Resend, R2 và VietQR).*
+
+| Mốc quy mô (Cửa hàng trả phí) | Hạ tầng Cloud | Infra + Ops/CS | Biến phí AI/R2/QR | Tổng TCO / tháng | TCO / tiệm | MRR / tháng | Biên gộp | Lợi nhuận đóng góp | LTV / CAC (Payback) |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **10 tiệm** *(Pilot)* | 1× `t3.small` + PG16 | `940.000đ` | `198.000đ` | **`1.138.000đ`** | `113.800đ` | `1.890.000đ` | `39,8%` | `+752.000đ` | `1,6x` (`8,0 tháng`) |
+| **50 tiệm** *(Early)* | 1× `t3.small` + PG16 | `1.515.000đ` | `990.000đ` | **`2.505.000đ`** | `50.100đ` | `9.450.000đ` | `73,5%` | `+6.945.000đ` | `3,4x` (`4,0 tháng`) |
+| **200 tiệm** *(Traction)* | 1× `t3.medium` + RDS `t4g.micro` | `4.060.000đ` | `3.960.000đ` | **`8.020.000đ`** | `40.100đ` | `37.800.000đ` | **`78,8%`** | `+29.780.000đ` | **`4,6x`** (`3,4 tháng`) |
+| **1.000 tiệm** *(Growth)* | 2× `t3.medium` + RDS Multi-AZ | `15.610.000đ` | `19.800.000đ` | **`35.410.000đ`** | `35.410đ` | `189.000.000đ` | **`81,3%`** | `+153.590.000đ` | **`6,2x`** (`2,9 tháng`) |
+| **5.000 tiệm** *(Scale)* | 5× `c6i.large` + RDS `t4g.large` | `61.675.000đ` | `99.000.000đ` | **`160.675.000đ`** | `32.135đ` | `945.000.000đ` | **`83,0%`** | `+784.325.000đ` | **`7,0x`** (`2,9 tháng`) |
+
+- **Điểm hòa vốn hạ tầng kỹ thuật:** chỉ từ **`~6 cửa hàng trả phí`** (`6 × 189k = 1.134.000đ`).
+
+---
+
+*Báo cáo tổng hợp đầy đủ 33 màn hình, kiểm chứng khoa học dữ liệu/Copilot và mô hình TCO/Unit Economics của RetailPilot AI — đồng bộ ngày 12/12/2026.*

@@ -15,6 +15,7 @@ import {
   Users,
 } from "lucide-react";
 import { useState } from "react";
+import { AdminUnitEconomicsCard } from "./AdminUnitEconomicsCard";
 import {
   Bar,
   CartesianGrid,
@@ -757,6 +758,9 @@ export function AdminOverviewTab({
           </div>
         )}
       </section>
+
+      {/* Internal TCO & Unit Economics Scaling Projection (Admin-only) */}
+      <AdminUnitEconomicsCard />
     </div>
   );
 }
