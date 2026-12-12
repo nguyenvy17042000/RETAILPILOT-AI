@@ -356,6 +356,20 @@ def main() -> int:
     pooled_cov_overall = round(weighted_cov_sum / total_holdout_obs, 1) if total_holdout_obs > 0 else 0.0
     print(f"\nPooled Holdout Total: N={total_holdout_obs} observations | Overall Conformal Coverage={pooled_cov_overall}% (target 80.0%)")
 
+    print("\n=== CONTROLLED ABLATION: OR-TOOLS MIP vs GREEDY (EXACT SAME FORECAST) ===\n")
+    print("| Cửa hàng | Fill Rate (MIP vs Greedy Same-FC) | Stockout Units Δ | Realized GP Δ (MIP vs Greedy Same-FC) |")
+    print("|---|---|---:|---:|")
+    for r in results:
+        pr = r["policy_replay"]
+        mip = pr["retailpilot_mip"]
+        gsf = pr.get("greedy_same_forecast") or {}
+        dsf = pr.get("delta_mip_vs_greedy_same_forecast") or {}
+        print(
+            f"| {r['store_id']} | {mip['realized_fill_rate_pct']}% vs {gsf.get('realized_fill_rate_pct', 0.0)}% | "
+            f"{dsf.get('stockout_units_diff', 0.0):+,.1f} | "
+            f"{dsf.get('gross_profit_vnd_diff', 0.0):+,.0f}đ |"
+        )
+
     if stability_results:
         print(f"\n=== MULTI-SEED STABILITY CHECK (seeds={seeds}) ===\n")
         print("| Cửa hàng | WAPE Mean ± Std | Coverage Mean ± Std |")

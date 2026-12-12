@@ -1,21 +1,18 @@
 """
-Deterministic Unit Normalization Layer (Pre-Analytics & Pre-Forecasting):
-Standardizes mixed retail units BEFORE aggregation, reconciliation, forecasting, and optimization,
-while strictly preserving total revenue, COGS, and gross profit:
+Deterministic Base-Unit Normalization Layer (Pre-Analytics & Pre-Forecasting):
+Standardizes retail units to clear base selling units BEFORE aggregation, reconciliation,
+forecasting, and optimization — while strictly preserving total revenue, COGS, gross profit,
+and supplier pack/case ordering rules (`pack_size`, `minimum_order_qty`):
 
-1. Pack-to-container conversion (e.g., "6 lon = 1 lốc", "4 hộp = 1 lốc", "24 lon = 1 thùng"):
-   - Detects explicit pack ratios from product names (e.g. "(lốc 6 lon)", "(thùng 24 lon)") or explicit rules.
-   - Converts loose piece sales (e.g. 6 Lon) into the SKU's canonical container unit (1 Lốc) so mixed-unit
-     sales no longer trigger `unit_conflicts` and drop the SKU from forecasting.
+Standardized Base Units:
+  1. Bia & Nước ngọt (beer / soft drinks / energy drinks) -> 'Lon'
+     (e.g. 1 Lốc 6 lon -> 6 Lon, pack_size=6; 1 Thùng 24 lon -> 24 Lon, pack_size=24)
+  2. Gạo đóng túi 5kg -> 'Túi' (keeps 5kg bags as 'Túi'; converts kg rows -> qty/5 'Túi')
+  3. Đường (sugar) -> 'Kg' (e.g. gói 500g -> 0.5 Kg, túi 1kg -> 1 Kg, ký -> Kg)
+  4. Dầu ăn (cooking oil) -> 'Chai' (e.g. thùng 12 chai -> 12 Chai, pack_size=12)
+  5. Sữa (milk) -> 'Hộp' (e.g. 1 Lốc 4 hộp -> 4 Hộp, pack_size=4; 1 Thùng 48 hộp -> 48 Hộp, pack_size=48)
 
-2. Weight-based standardization for rice & bulk goods (e.g., "Gạo tính bằng Kg"):
-   - Detects rice SKUs (product name containing "gạo"/"gao") or explicit weight units ("túi 5kg", "bao 10kg",
-     "500g", "ký", "kg") and standardizes sales, stock, and purchase terms into canonical "Kg".
-   - Preserves supplier ordering granularity by scaling `pack_size` and `minimum_order_qty` into Kg
-     (e.g. 1 túi 5kg -> pack_size=5 Kg, stock 4 túi -> 20 Kg, unit_cost / 5).
-
-3. Zero guessing on ambiguous units:
-   - If a SKU has mixed units with no deterministic ratio, leaves them untouched for `unit_conflicts`.
+Zero guessing on ambiguous SKUs without known ratios: leaves them untouched for `unit_conflicts`.
 """
 from __future__ import annotations
 
@@ -23,29 +20,29 @@ from dataclasses import dataclass, replace
 import re
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 from src.analytics import forecast_unit_key
 from src.cleaner import CleanDataset
 from src.planning_inputs import PlanningFile
 
-_PIECE_UNITS = {"lon", "chai", "hộp", "hop", "gói", "goi", "quả", "qua", "cái", "cai", "chiếc", "chiec"}
 _KG_ALIASES = {"kg", "ký", "ky", "kí", "ki", "kilogram", "kilogam", "kilo"}
 _GRAM_ALIASES = {"g", "gr", "gam", "gram"}
 _BAG_UNITS = {"túi", "tui", "bao", "bịch", "bich", "gói", "goi"}
 
-# e.g. "lốc 6 lon", "lốc 4 hộp", "lốc 4", "thùng 24 lon", "thùng 30 gói", "vỉ 10 quả"
-_PACK_RATIO_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("lốc", re.compile(r"(?:lốc|loc)\s*(\d+)\s*(lon|chai|hộp|hop)?", re.IGNORECASE)),
-    ("thùng", re.compile(r"(?:thùng|thung)\s*(\d+)\s*(lon|chai|hộp|hop|gói|goi|lốc|loc)?", re.IGNORECASE)),
-    ("vỉ", re.compile(r"(?:vỉ|vi)\s*(\d+)\s*(quả|qua|hộp|hop|viên|vien)?", re.IGNORECASE)),
-]
+_BEER_SODA_RE = re.compile(
+    r"\b(?:bia|nước\s*ngọt|nuoc\s*ngot|coca|pepsi|7up|sprite|fanta|sting|red\s*bull|bò\s*húc|nước\s*tăng\s*lực)\b",
+    re.IGNORECASE,
+)
+_RICE_5KG_RE = re.compile(r"\b(?:gạo|gao)\b.*(?:5\s*kg|túi\s*5)", re.IGNORECASE)
+_SUGAR_RE = re.compile(r"\b(?:đường|duong)\b", re.IGNORECASE)
+_OIL_RE = re.compile(r"\b(?:dầu\s*ăn|dau\s*an)\b", re.IGNORECASE)
+_MILK_RE = re.compile(r"\b(?:sữa|sua)\b", re.IGNORECASE)
 
-# e.g. "5kg", "5 kg", "túi 5kg", "bao 25 kg", "500g", "500 gr"
+_LOC_COUNT_RE = re.compile(r"(?:lốc|loc)\s*(\d+)", re.IGNORECASE)
+_THUNG_COUNT_RE = re.compile(r"(?:thùng|thung)\s*(\d+)", re.IGNORECASE)
 _KG_WEIGHT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:kg|ký|ky|kí|ki|kilogram|kilogam)\b", re.IGNORECASE)
 _GRAM_WEIGHT_RE = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:gr|gram|gam|g)\b", re.IGNORECASE)
-_RICE_NAME_RE = re.compile(r"\b(?:gạo|gao)\b", re.IGNORECASE)
 
 
 @dataclass
@@ -75,7 +72,6 @@ def _parse_float(raw: str) -> float:
 
 
 def _extract_kg_weight(text: str) -> float | None:
-    """Extract weight in Kg from a unit label or product name (e.g. 'túi 5kg' -> 5.0, '500g' -> 0.5)."""
     s = str(text or "").strip()
     if not s:
         return None
@@ -92,40 +88,79 @@ def _extract_kg_weight(text: str) -> float | None:
     return None
 
 
-def _is_rice_product(product_name: str) -> bool:
-    return bool(_RICE_NAME_RE.search(str(product_name or "")))
+def _pack_count(text: str, container_key: str, default_count: int) -> int:
+    pat = _THUNG_COUNT_RE if container_key == "thùng" else _LOC_COUNT_RE
+    m = pat.search(str(text or ""))
+    if m:
+        val = int(m.group(1))
+        if val >= 2:
+            return val
+    return default_count
 
 
-def _extract_pack_ratio_from_name(product_name: str) -> tuple[str, int, str | None] | None:
-    """Return (container_unit_display, count, piece_unit_key_or_none) from product name."""
-    s = str(product_name or "")
-    for container_key, pat in _PACK_RATIO_PATTERNS:
-        m = pat.search(s)
-        if m:
-            cnt = int(m.group(1))
-            piece = m.group(2).casefold() if m.group(2) else None
-            if cnt >= 2:
-                display = container_key.capitalize()
-                return display, cnt, piece
-    return None
-
-
-def _rice_unit_to_kg_factor(unit_label: str, product_name: str) -> float | None:
-    """Return multiplier to convert `unit_label` -> Kg for a rice SKU."""
+def _resolve_base_unit_conversion(
+    product_name: str,
+    unit_label: str,
+) -> tuple[str, float, str] | None:
+    """Return (target_base_unit, factor_to_target, rule_name) or None if unchanged/unknown."""
     u_key = forecast_unit_key(unit_label)
-    if u_key in _KG_ALIASES:
-        return 1.0
-    if u_key in _GRAM_ALIASES:
-        return 0.001
-    # Explicit weight inside unit string itself (e.g. "Túi 5kg", "Bao 10kg", "500g")
-    w_unit = _extract_kg_weight(unit_label)
-    if w_unit is not None:
-        return w_unit
-    # Bag/pack unit whose weight is stated in the product name (e.g. "Gạo ST25 (túi 5kg)" with unit "Túi")
-    if u_key in _BAG_UNITS:
-        w_name = _extract_kg_weight(product_name)
-        if w_name is not None:
-            return w_name
+    pname = str(product_name or "")
+
+    # 1. Bia & Nước ngọt -> Lon (giữ quy cách thùng 24 / lốc 6 vào pack_size)
+    if _BEER_SODA_RE.search(pname):
+        if u_key == "lon":
+            return ("Lon", 1.0, "beverage_base_lon") if unit_label != "Lon" else None
+        if u_key == "lốc":
+            cnt = _pack_count(pname, "lốc", 6)
+            return "Lon", float(cnt), f"beverage_loc_{cnt}_to_lon"
+        if u_key == "thùng":
+            cnt = _pack_count(pname, "thùng", 24)
+            return "Lon", float(cnt), f"beverage_thung_{cnt}_to_lon"
+        return None
+
+    # 2. Gạo đóng túi 5kg -> Túi
+    if _RICE_5KG_RE.search(pname):
+        if u_key in ("túi", "tui"):
+            return ("Túi", 1.0, "rice_5kg_base_tui") if unit_label != "Túi" else None
+        if u_key in _KG_ALIASES:
+            return "Túi", 0.2, "rice_5kg_kg_to_tui"
+        return None
+
+    # 3. Đường -> Kg
+    if _SUGAR_RE.search(pname):
+        if u_key in _KG_ALIASES:
+            return ("Kg", 1.0, "sugar_base_kg") if unit_label != "Kg" else None
+        if u_key in _GRAM_ALIASES:
+            return "Kg", 0.001, "sugar_gram_to_kg"
+        w = _extract_kg_weight(unit_label) or (_extract_kg_weight(pname) if u_key in _BAG_UNITS else None)
+        if w is not None and w > 0:
+            return "Kg", float(w), "sugar_pack_to_kg"
+        return None
+
+    # 4. Dầu ăn -> Chai
+    if _OIL_RE.search(pname):
+        if u_key == "chai":
+            return ("Chai", 1.0, "oil_base_chai") if unit_label != "Chai" else None
+        if u_key == "thùng":
+            cnt = _pack_count(pname, "thùng", 12)
+            return "Chai", float(cnt), f"oil_thung_{cnt}_to_chai"
+        if u_key == "lốc":
+            cnt = _pack_count(pname, "lốc", 6)
+            return "Chai", float(cnt), f"oil_loc_{cnt}_to_chai"
+        return None
+
+    # 5. Sữa -> Hộp
+    if _MILK_RE.search(pname):
+        if u_key in ("hộp", "hop"):
+            return ("Hộp", 1.0, "milk_base_hop") if unit_label != "Hộp" else None
+        if u_key == "lốc":
+            cnt = _pack_count(pname, "lốc", 4)
+            return "Hộp", float(cnt), f"milk_loc_{cnt}_to_hop"
+        if u_key == "thùng":
+            cnt = _pack_count(pname, "thùng", 48)
+            return "Hộp", float(cnt), f"milk_thung_{cnt}_to_hop"
+        return None
+
     return None
 
 
@@ -136,7 +171,7 @@ def _convert_sales_rows(
     factor: float,
     target_unit: str,
 ) -> int:
-    """Apply qty * factor, unit_price / factor, unit_cost / factor in-place on masked rows (preserving revenue/COGS)."""
+    """Apply qty * factor, unit_price / factor, unit_cost / factor (strictly preserving revenue & COGS)."""
     count = int(mask.sum())
     if count == 0 or factor <= 0:
         return 0
@@ -152,9 +187,11 @@ def _convert_sales_rows(
 def _convert_stock_record(rec: dict[str, Any], *, factor: float, target_unit: str) -> dict[str, Any]:
     out = dict(rec)
     if isinstance(out.get("stock"), (int, float)):
-        out["stock"] = round(float(out["stock"]) * factor, 6)
+        scaled = float(out["stock"]) * factor
+        out["stock"] = float(int(round(scaled))) if abs(scaled - round(scaled)) < 1e-6 else round(scaled, 6)
     if isinstance(out.get("incoming"), (int, float)):
-        out["incoming"] = round(float(out["incoming"]) * factor, 6)
+        scaled_inc = float(out["incoming"]) * factor
+        out["incoming"] = float(int(round(scaled_inc))) if abs(scaled_inc - round(scaled_inc)) < 1e-6 else round(scaled_inc, 6)
     out["unit"] = target_unit
     return out
 
@@ -165,10 +202,10 @@ def _convert_terms_record(rec: dict[str, Any], *, factor: float, target_unit: st
         out["price"] = round(float(out["price"]) / factor, 4)
     if isinstance(out.get("pack"), (int, float)) and float(out["pack"]) > 0:
         scaled_pack = float(out["pack"]) * factor
-        out["pack"] = int(round(scaled_pack)) if abs(scaled_pack - round(scaled_pack)) < 1e-6 else round(scaled_pack, 4)
+        out["pack"] = int(round(scaled_pack)) if abs(scaled_pack - round(scaled_pack)) < 1e-6 else max(1, int(round(scaled_pack)))
     if isinstance(out.get("minimum"), (int, float)) and float(out["minimum"]) > 0:
         scaled_moq = float(out["minimum"]) * factor
-        out["minimum"] = int(round(scaled_moq)) if abs(scaled_moq - round(scaled_moq)) < 1e-6 else round(scaled_moq, 4)
+        out["minimum"] = int(round(scaled_moq)) if abs(scaled_moq - round(scaled_moq)) < 1e-6 else max(1, int(round(scaled_moq)))
     out["unit"] = target_unit
     return out
 
@@ -180,13 +217,7 @@ def normalize_bundle_units(
     *,
     explicit_conversions: dict[str, dict[str, Any]] | None = None,
 ) -> tuple[CleanDataset, PlanningFile | None, PlanningFile | None, list[dict[str, Any]]]:
-    """Normalize units across sales, stock, and terms before analytics/forecasting.
-
-    Supports:
-    - Rice/weight SKUs -> standardized to 'Kg' across sales, stock, and terms.
-    - Pack-vs-piece conversions (e.g., 6 lon = 1 lốc) when a SKU mixes piece & container units
-      or declares an explicit ratio in `explicit_conversions`.
-    """
+    """Normalize units across sales, stock, and terms to base retail units before analytics & forecasting."""
     df = sales_ds.clean_df.copy()
     stock_records = dict(stock_pf.records) if stock_pf is not None else {}
     terms_records = dict(terms_pf.records) if terms_pf is not None else {}
@@ -198,7 +229,11 @@ def normalize_bundle_units(
     valid_mask = df["use_for_sku"] & df["sku"].notna() if "use_for_sku" in df.columns else df["sku"].notna()
     sku_names: dict[str, str] = {}
     for sku_val, grp in df.loc[valid_mask].groupby("sku"):
-        pname = str(grp["product_name"].dropna().iloc[-1]) if ("product_name" in grp.columns and grp["product_name"].notna().any()) else str(sku_val)
+        pname = (
+            str(grp["product_name"].dropna().iloc[-1])
+            if ("product_name" in grp.columns and grp["product_name"].notna().any())
+            else str(sku_val)
+        )
         sku_names[str(sku_val)] = pname
 
     all_skus = sorted(set(sku_names.keys()) | set(stock_records.keys()) | set(terms_records.keys()))
@@ -208,10 +243,7 @@ def normalize_bundle_units(
         sku_mask = valid_mask & (df["sku"] == sku)
         sales_units_raw = sorted(df.loc[sku_mask, "unit"].dropna().astype(str).unique().tolist())
 
-        # ------------------------------------------------------------------
-        # Rule 0: Explicit per-SKU conversion override if supplied
-        # Format: {sku: {"from_unit": "Lon", "to_unit": "Lốc", "factor": 1/6}}
-        # ------------------------------------------------------------------
+        # Rule 0: Explicit override
         if explicit_conversions and sku in explicit_conversions:
             cfg = explicit_conversions[sku]
             from_u = forecast_unit_key(str(cfg.get("from_unit") or ""))
@@ -238,110 +270,52 @@ def normalize_bundle_units(
                     )
                 continue
 
-        # ------------------------------------------------------------------
-        # Rule 1: Rice SKUs -> always standardize to 'Kg' across sales, stock, terms
-        # ------------------------------------------------------------------
-        if _is_rice_product(pname):
-            converted_any = False
-            for raw_u in sales_units_raw:
-                u_key = forecast_unit_key(raw_u)
-                factor = _rice_unit_to_kg_factor(raw_u, pname)
-                if factor is None:
-                    continue
-                if u_key == "kg" and raw_u == "Kg":
-                    continue
-                m_u = sku_mask & (df["unit"].astype(str) == raw_u)
-                n_conv = _convert_sales_rows(df, m_u, factor=factor, target_unit="Kg")
-                if n_conv > 0:
-                    converted_any = True
+        # Standard base-unit rules across sales, stock, and terms
+        for raw_u in sales_units_raw:
+            conv = _resolve_base_unit_conversion(pname, raw_u)
+            if conv is None:
+                continue
+            target_u, factor, rule_name = conv
+            m_u = sku_mask & (df["unit"].astype(str) == raw_u)
+            n_conv = _convert_sales_rows(df, m_u, factor=factor, target_unit=target_u)
+            if n_conv > 0:
+                logs.append(
+                    UnitNormalizationRecord(
+                        sku=sku,
+                        product_name=pname,
+                        rule=rule_name,
+                        from_unit=raw_u,
+                        to_unit=target_u,
+                        factor_to_target=factor,
+                        rows_converted=n_conv,
+                    )
+                )
+
+        if sku in stock_records:
+            st_u = str(stock_records[sku].get("unit") or "")
+            st_conv = _resolve_base_unit_conversion(pname, st_u)
+            if st_conv is not None:
+                target_u, factor, rule_name = st_conv
+                stock_records[sku] = _convert_stock_record(stock_records[sku], factor=factor, target_unit=target_u)
+                if not any(l.sku == sku and l.from_unit == st_u for l in logs):
                     logs.append(
                         UnitNormalizationRecord(
                             sku=sku,
                             product_name=pname,
-                            rule="rice_to_kg",
-                            from_unit=raw_u,
-                            to_unit="Kg",
+                            rule=f"{rule_name}_stock",
+                            from_unit=st_u,
+                            to_unit=target_u,
                             factor_to_target=factor,
-                            rows_converted=n_conv,
+                            rows_converted=0,
                         )
                     )
 
-            if sku in stock_records:
-                st_u = str(stock_records[sku].get("unit") or "")
-                st_factor = _rice_unit_to_kg_factor(st_u, pname)
-                if st_factor is not None and (forecast_unit_key(st_u) != "kg" or st_u != "Kg"):
-                    stock_records[sku] = _convert_stock_record(stock_records[sku], factor=st_factor, target_unit="Kg")
-                    converted_any = True
-                    if not any(l.sku == sku and l.from_unit == st_u for l in logs):
-                        logs.append(
-                            UnitNormalizationRecord(
-                                sku=sku,
-                                product_name=pname,
-                                rule="rice_to_kg_stock",
-                                from_unit=st_u,
-                                to_unit="Kg",
-                                factor_to_target=st_factor,
-                                rows_converted=0,
-                            )
-                        )
-
-            if sku in terms_records:
-                tm_u = str(terms_records[sku].get("unit") or "")
-                tm_factor = _rice_unit_to_kg_factor(tm_u, pname)
-                if tm_factor is not None and (forecast_unit_key(tm_u) != "kg" or tm_u != "Kg"):
-                    terms_records[sku] = _convert_terms_record(terms_records[sku], factor=tm_factor, target_unit="Kg")
-                    converted_any = True
-
-            if converted_any:
-                continue
-
-        # ------------------------------------------------------------------
-        # Rule 2: Pack-to-container conversion (e.g., 6 Lon = 1 Lốc, 24 Lon = 1 Thùng)
-        # Triggered when a SKU has mixed piece & container units (in sales or vs stock/terms)
-        # and the product name explicitly states the pack count (or defaults to 6 lon = 1 lốc).
-        # ------------------------------------------------------------------
-        all_unit_keys = {forecast_unit_key(u) for u in sales_units_raw}
-        if sku in stock_records:
-            all_unit_keys.add(forecast_unit_key(stock_records[sku].get("unit")))
         if sku in terms_records:
-            all_unit_keys.add(forecast_unit_key(terms_records[sku].get("unit")))
-
-        if len(all_unit_keys) > 1:
-            pack_info = _extract_pack_ratio_from_name(pname)
-            # Standard Vietnamese beverage convention: if a SKU mixes exactly "lon" and "lốc", 6 lon = 1 lốc
-            if pack_info is None and "lon" in all_unit_keys and "lốc" in all_unit_keys:
-                pack_info = ("Lốc", 6, "lon")
-
-            if pack_info is not None:
-                container_disp, count_per_pack, piece_hint = pack_info
-                container_key = forecast_unit_key(container_disp)
-                if container_key in all_unit_keys:
-                    piece_keys = {piece_hint} if piece_hint else (_PIECE_UNITS & all_unit_keys)
-                    for p_key in sorted(piece_keys):
-                        if not p_key or p_key == container_key or p_key not in all_unit_keys:
-                            continue
-                        factor = 1.0 / float(count_per_pack)
-                        m_piece = sku_mask & (df["unit"].map(forecast_unit_key) == p_key)
-                        n_conv = _convert_sales_rows(df, m_piece, factor=factor, target_unit=container_disp)
-                        if sku in stock_records and forecast_unit_key(stock_records[sku].get("unit")) == p_key:
-                            stock_records[sku] = _convert_stock_record(
-                                stock_records[sku], factor=factor, target_unit=container_disp
-                            )
-                        if sku in terms_records and forecast_unit_key(terms_records[sku].get("unit")) == p_key:
-                            terms_records[sku] = _convert_terms_record(
-                                terms_records[sku], factor=factor, target_unit=container_disp
-                            )
-                        logs.append(
-                            UnitNormalizationRecord(
-                                sku=sku,
-                                product_name=pname,
-                                rule=f"pack_conversion_{count_per_pack}_{p_key}_to_1_{container_key}",
-                                from_unit=p_key.capitalize(),
-                                to_unit=container_disp,
-                                factor_to_target=factor,
-                                rows_converted=n_conv,
-                            )
-                        )
+            tm_u = str(terms_records[sku].get("unit") or "")
+            tm_conv = _resolve_base_unit_conversion(pname, tm_u)
+            if tm_conv is not None:
+                target_u, factor, _ = tm_conv
+                terms_records[sku] = _convert_terms_record(terms_records[sku], factor=factor, target_unit=target_u)
 
     new_sales_ds = replace(sales_ds, clean_df=df)
     new_stock_pf = replace(stock_pf, records=stock_records) if stock_pf is not None else None

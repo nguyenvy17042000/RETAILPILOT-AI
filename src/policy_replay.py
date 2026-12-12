@@ -49,7 +49,9 @@ class PolicyReplayReport:
     sku_count: int
     retailpilot_mip: PolicyMetrics
     baseline_ma28_greedy: PolicyMetrics
+    greedy_same_forecast: PolicyMetrics | None = None
     delta_mip_vs_baseline: dict[str, float] = field(default_factory=dict)
+    delta_mip_vs_greedy_same_forecast: dict[str, float] = field(default_factory=dict)
     weekly_trace: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
@@ -62,7 +64,9 @@ class PolicyReplayReport:
             "sku_count": self.sku_count,
             "retailpilot_mip": asdict(self.retailpilot_mip),
             "baseline_ma28_greedy": asdict(self.baseline_ma28_greedy),
+            "greedy_same_forecast": asdict(self.greedy_same_forecast) if self.greedy_same_forecast else None,
             "delta_mip_vs_baseline": dict(self.delta_mip_vs_baseline),
+            "delta_mip_vs_greedy_same_forecast": dict(self.delta_mip_vs_greedy_same_forecast),
             "weekly_trace": list(self.weekly_trace),
         }
 
@@ -108,6 +112,7 @@ def _simulate_single_policy(
     *,
     policy_name: str,
     use_mip: bool,
+    use_retailpilot_forecast: bool | None = None,
     daily_pivot: pd.DataFrame,
     sku_meta: dict[str, dict[str, Any]],
     init_stock: dict[str, float],
@@ -118,6 +123,7 @@ def _simulate_single_policy(
     raw_sales_df: pd.DataFrame,
 ) -> tuple[PolicyMetrics, list[dict[str, Any]]]:
     skus = sorted(sku_meta.keys())
+    use_rp_fc = use_mip if use_retailpilot_forecast is None else bool(use_retailpilot_forecast)
     on_hand: dict[str, float] = {s: float(init_stock[s]) for s in skus}
     # Pending deliveries: list of (arrival_day, sku, qty)
     pipeline: list[tuple[pd.Timestamp, str, float]] = []
@@ -146,7 +152,7 @@ def _simulate_single_policy(
 
         # Weekly weekday seasonality check (strictly causal: < w_start)
         wk_mults = {d: 1.0 for d in range(7)}
-        if use_mip:
+        if use_rp_fc:
             causal_raw = raw_sales_df[raw_sales_df["dt"] < w_start]
             wk_diag = compute_weekday_seasonality_profile(causal_raw)
             if wk_diag.get("enabled"):
@@ -163,7 +169,7 @@ def _simulate_single_policy(
             rate_28 = float(hist_28[sku].mean()) if (len(hist_28) > 0 and sku in hist_28.columns) else 0.0
             rate_14 = float(hist_14[sku].mean()) if (len(hist_14) > 0 and sku in hist_14.columns) else rate_28
 
-            if use_mip:
+            if use_rp_fc:
                 # Blend recent 14d momentum with 28d stability + causal weekday scaling
                 base_daily_rate = 0.60 * rate_14 + 0.40 * rate_28
                 # Guard against short-term stockout/zero dip suppressing replenishment
@@ -412,6 +418,22 @@ def run_policy_replay(
     base_metrics, _ = _simulate_single_policy(
         policy_name="Baseline (MA-28 Greedy)",
         use_mip=False,
+        use_retailpilot_forecast=False,
+        daily_pivot=daily_pivot,
+        sku_meta=sku_meta,
+        init_stock=init_stock,
+        week_starts=week_starts,
+        horizon_days=horizon_days,
+        lead_time_days=lead_time_days,
+        weekly_budget_vnd=effective_budget,
+        raw_sales_df=df,
+    )
+
+    # Controlled Solver Ablation: EXACT SAME RetailPilot forecast input, Greedy allocator instead of OR-Tools MIP
+    greedy_same_fc_metrics, _ = _simulate_single_policy(
+        policy_name="Greedy (Same Forecast — Controlled Ablation)",
+        use_mip=False,
+        use_retailpilot_forecast=True,
         daily_pivot=daily_pivot,
         sku_meta=sku_meta,
         init_stock=init_stock,
@@ -432,6 +454,24 @@ def run_policy_replay(
         ),
     }
 
+    delta_same_fc = {
+        "fill_rate_pct_diff": round(
+            mip_metrics.realized_fill_rate_pct - greedy_same_fc_metrics.realized_fill_rate_pct, 2
+        ),
+        "stockout_sku_days_diff": int(
+            mip_metrics.realized_stockout_sku_days - greedy_same_fc_metrics.realized_stockout_sku_days
+        ),
+        "lost_sales_vnd_diff": round(
+            mip_metrics.realized_lost_sales_vnd - greedy_same_fc_metrics.realized_lost_sales_vnd, 0
+        ),
+        "gross_profit_vnd_diff": round(
+            mip_metrics.realized_gross_profit_vnd - greedy_same_fc_metrics.realized_gross_profit_vnd, 0
+        ),
+        "avg_inventory_capital_vnd_diff": round(
+            mip_metrics.avg_inventory_capital_vnd - greedy_same_fc_metrics.avg_inventory_capital_vnd, 0
+        ),
+    }
+
     return PolicyReplayReport(
         store_name=store_name,
         eval_weeks=actual_eval_weeks,
@@ -441,6 +481,8 @@ def run_policy_replay(
         sku_count=len(sku_meta),
         retailpilot_mip=mip_metrics,
         baseline_ma28_greedy=base_metrics,
+        greedy_same_forecast=greedy_same_fc_metrics,
         delta_mip_vs_baseline=delta,
+        delta_mip_vs_greedy_same_forecast=delta_same_fc,
         weekly_trace=mip_trace,
     )

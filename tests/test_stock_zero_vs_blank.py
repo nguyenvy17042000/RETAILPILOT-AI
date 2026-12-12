@@ -61,3 +61,39 @@ def test_stock_zero_vs_blank_cells_in_excel():
     assert "SKU_INVALID" not in pf.records
     invalid_issues = [iss for iss in pf.issues if iss.get("Mã lỗi") == "INVALID_STOCK_VALUE"]
     assert [iss["Mã hàng"] for iss in invalid_issues] == ["SKU_INVALID"]
+
+
+def test_e2e_upload_to_mip_order_orders_zero_stock_and_excludes_blank_stock():
+    """End-to-end proof: Excel upload -> run_upload_analysis -> scale_horizon_items -> solve_ortools_mip."""
+    from api.services.engine_adapter import run_upload_analysis, scale_horizon_items
+    from src.optimizer import ScenarioParams, solve_ortools_mip
+
+    sales_bytes = _to_xlsx_bytes(
+        [
+            {"Ngày giao dịch": "2026-11-24", "Số hóa đơn": "HD1", "Mã hàng": "SKU_ZERO", "Tên hàng": "Bánh quy bơ", "ĐVT": "Hộp", "Số lượng": 10, "Đơn giá": 50000, "Thành tiền": 500000, "Giá vốn": 35000, "Chi nhánh": "CH1"},
+            {"Ngày giao dịch": "2026-11-25", "Số hóa đơn": "HD2", "Mã hàng": "SKU_ZERO", "Tên hàng": "Bánh quy bơ", "ĐVT": "Hộp", "Số lượng": 12, "Đơn giá": 50000, "Thành tiền": 600000, "Giá vốn": 35000, "Chi nhánh": "CH1"},
+            {"Ngày giao dịch": "2026-11-24", "Số hóa đơn": "HD3", "Mã hàng": "SKU_BLANK", "Tên hàng": "Kẹo dẻo", "ĐVT": "Gói", "Số lượng": 10, "Đơn giá": 30000, "Thành tiền": 300000, "Giá vốn": 20000, "Chi nhánh": "CH1"},
+            {"Ngày giao dịch": "2026-11-25", "Số hóa đơn": "HD4", "Mã hàng": "SKU_BLANK", "Tên hàng": "Kẹo dẻo", "ĐVT": "Gói", "Số lượng": 12, "Đơn giá": 30000, "Thành tiền": 360000, "Giá vốn": 20000, "Chi nhánh": "CH1"},
+        ]
+    )
+    stock_bytes = _to_xlsx_bytes(
+        [
+            {"Mã hàng": "SKU_ZERO", "ĐVT": "Hộp", "Tồn kho hiện tại": 0, "Ngày chốt tồn": "2026-11-26", "Chi nhánh": "CH1"},
+            {"Mã hàng": "SKU_BLANK", "ĐVT": "Gói", "Tồn kho hiện tại": "", "Ngày chốt tồn": "2026-11-26", "Chi nhánh": "CH1"},
+        ]
+    )
+
+    bundle = run_upload_analysis(("sales.xlsx", sales_bytes), ("stock.xlsx", stock_bytes))
+    assert bundle.status == "ready"
+    assert "SKU_ZERO" in bundle.ready_skus
+    assert "SKU_BLANK" not in bundle.ready_skus
+
+    items, _ = scale_horizon_items(bundle.snapshot_dict, horizon_days=7)
+    res = solve_ortools_mip(items, ScenarioParams(name="e2e_zero_vs_blank", budget=5_000_000))
+    assert res.valid
+    plan_skus = set(res.plan_df["sku"].astype(str).tolist())
+    assert "SKU_ZERO" in plan_skus
+    assert "SKU_BLANK" not in plan_skus
+    zero_buy = int(res.plan_df.loc[res.plan_df["sku"] == "SKU_ZERO", "buy_qty"].iloc[0])
+    assert zero_buy > 0
+
