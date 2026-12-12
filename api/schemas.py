@@ -792,6 +792,7 @@ class DashboardSummaryOut(BaseModel):
     last_synced_at: datetime | None = None
     unselected_low_stock_count: int = 0
     unselected_low_reasons: list[str] = Field(default_factory=list)
+    seasonal_advisory: dict[str, Any] | None = None
 
 
 class ImpactTrendPointOut(BaseModel):
@@ -1251,6 +1252,7 @@ class OrderOptimizeResponse(BaseModel):
     items: list[OrderPlanItemOut]
     supplier_groups: list[SupplierGroupOut]
     warnings: list[str]
+    seasonal_advisory: dict[str, Any] | None = None
 
 
 class KiotVietPoSyncEntryOut(BaseModel):

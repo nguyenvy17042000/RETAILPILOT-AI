@@ -36,6 +36,10 @@ import { NoDatasetCard } from "../components/NoDatasetCard";
 import { OnboardingChecklistCard } from "../components/OnboardingChecklistCard";
 import { HomeSkeleton } from "../components/PageSkeleton";
 import {
+  SeasonalTickerBanner,
+  type SeasonalAdvisoryOut,
+} from "../components/SeasonalTickerBanner";
+import {
   apiRequest,
   formatCompactVnd,
   formatVnd,
@@ -94,6 +98,7 @@ export interface DashboardSummaryOut {
   last_synced_at?: string | null;
   unselected_low_stock_count?: number;
   unselected_low_reasons?: string[];
+  seasonal_advisory?: SeasonalAdvisoryOut | null;
 }
 
 const VI_WEEKDAYS = [
@@ -475,6 +480,9 @@ export function HomePage() {
         />
       ) : data ? (
         <>
+          {/* Seasonal Calendar Ticker Banner (Current Date -> Upcoming Peak -> 1-click to Orders) */}
+          <SeasonalTickerBanner advisory={data.seasonal_advisory} mode="home" />
+
           {/* Card 1: Primary Forecast Revenue & Clean Comparison Chart (hidden when < 14 days learning mode) */}
           {!isLearningShortHistory && (
           <section

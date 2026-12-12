@@ -31,6 +31,10 @@ import { NoDatasetCard } from "../components/NoDatasetCard";
 import { OrderHistoryPanel } from "../components/OrderHistoryPanel";
 import { OrderItemDetailDrawer } from "../components/OrderItemDetailDrawer";
 import { OrdersSkeleton } from "../components/PageSkeleton";
+import {
+  SeasonalTickerBanner,
+  type SeasonalAdvisoryOut,
+} from "../components/SeasonalTickerBanner";
 import { Select } from "../components/Select";
 import {
   DEFAULT_SUPPLIER_LABEL,
@@ -95,6 +99,7 @@ export interface OrderOptimizeResponse {
   items: OrderPlanItemOut[];
   supplier_groups: SupplierGroupOut[];
   warnings: string[];
+  seasonal_advisory?: SeasonalAdvisoryOut | null;
 }
 
 export interface PurchaseOrderOut {
@@ -2248,6 +2253,14 @@ export function OrdersPage() {
             </div>
           )}
         </div>
+
+        {/* Seasonal Calendar Ticker Banner on OrdersPage (highlights seasonal items to prioritize) */}
+        {activeTab === "new" && optimizeQuery.data?.seasonal_advisory && (
+          <SeasonalTickerBanner
+            advisory={optimizeQuery.data.seasonal_advisory}
+            mode="orders"
+          />
+        )}
 
         {/* Workspace Sub-tabs: Lập đơn mới | Lịch sử đơn nhập */}
         <div
