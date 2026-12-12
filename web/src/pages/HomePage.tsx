@@ -205,10 +205,31 @@ function formatConciseChartLabel(
   return rawLabel;
 }
 
+function formatIsoVnDate(offsetDays = 0): string {
+  const now = new Date();
+  const vnMs = now.getTime() + 7 * 60 * 60 * 1000 + offsetDays * 24 * 60 * 60 * 1000;
+  const d = new Date(vnMs);
+  const yyyy = d.getUTCFullYear();
+  const mm = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const dd = String(d.getUTCDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function formatBudgetDigits(amount: number): string {
+  if (!Number.isFinite(amount) || amount <= 0) return "";
+  return Math.round(amount).toLocaleString("vi-VN");
+}
+
+function parseBudgetDigits(raw: string): number {
+  const digits = raw.replace(/\D/g, "");
+  return digits ? Number(digits) : 0;
+}
+
 export function HomePage() {
   const { store, isExpired, isPendingActivation } = useAuth();
   const {
     horizonDays,
+    setHorizonDays,
     setDraftBudgetVnd,
     setActiveBudgetVnd,
     setPreselectedSkus,
@@ -216,6 +237,14 @@ export function HomePage() {
   } = useWorkspace();
   const [methodModalOpen, setMethodModalOpen] = useState(false);
   const [impactExpanded, setImpactExpanded] = useState(false);
+  const [budgetInputText, setBudgetInputText] = useState<string>("");
+  const [budgetEdited, setBudgetEdited] = useState<boolean>(false);
+  const [planFromDate, setPlanFromDate] = useState<string>(() => formatIsoVnDate(0));
+  const [planToDate, setPlanToDate] = useState<string>(() => formatIsoVnDate(horizonDays));
+
+  useEffect(() => {
+    setPlanToDate(formatIsoVnDate(horizonDays));
+  }, [horizonDays]);
 
   const hasDataset = store ? store.active_upload_id !== null : true;
 
@@ -269,6 +298,59 @@ export function HomePage() {
   }, [methodModalOpen]);
 
   const data = summaryQuery.data;
+
+  useEffect(() => {
+    if (!budgetEdited && data?.budget_vnd && data.budget_vnd > 0) {
+      setBudgetInputText(formatBudgetDigits(data.budget_vnd));
+    }
+  }, [budgetEdited, data?.budget_vnd]);
+
+  const parsedCustomBudget = parseBudgetDigits(budgetInputText);
+  const effectiveCustomBudget = parsedCustomBudget > 0 ? parsedCustomBudget : data?.budget_vnd ?? 0;
+
+  const selectedRangeDays = useMemo(() => {
+    const startMs = Date.parse(`${planFromDate}T00:00:00Z`);
+    const endMs = Date.parse(`${planToDate}T00:00:00Z`);
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+      return horizonDays;
+    }
+    return Math.max(1, Math.round((endMs - startMs) / (24 * 60 * 60 * 1000)));
+  }, [planFromDate, planToDate, horizonDays]);
+
+  const mappedRangeHorizon: HorizonDays =
+    selectedRangeDays <= 10 ? 7 : selectedRangeDays <= 21 ? 14 : 30;
+
+  const isCustomPreviewActive =
+    budgetEdited || mappedRangeHorizon !== horizonDays;
+
+  const customPreviewQuery = useQuery<{
+    total_cost_vnd: number;
+    item_count: number;
+    recommended_full_spend_vnd?: number;
+  }>({
+    queryKey: [
+      "home-budget-preview",
+      mappedRangeHorizon,
+      effectiveCustomBudget,
+    ],
+    queryFn: () =>
+      apiRequest("/api/v1/orders/optimize", {
+        method: "POST",
+        body: JSON.stringify({
+          horizon_days: mappedRangeHorizon,
+          preset_mode: "custom",
+          budget_vnd: effectiveCustomBudget,
+          risk_level: "expected",
+        }),
+      }),
+    enabled:
+      hasDataset &&
+      !isExpired &&
+      isCustomPreviewActive &&
+      effectiveCustomBudget >= 100_000,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
   const forecast = forecastQuery.data;
   const budgetVnd = data?.budget_vnd ?? 0;
 
@@ -906,66 +988,167 @@ export function HomePage() {
             )}
           </section>
 
-          {/* Row 4: Clean Budget-Based Purchase Recommendation Bar */}
+          {/* Row 4: Interactive Budget & Date-Range Purchase Recommendation Bar */}
           <section
-            aria-label="Đề xuất nhập hàng"
-            className="rounded-[14px] bg-[#FFFFFF] border-2 border-[#C6DFD2] px-5 py-4 sm:px-6 sm:py-5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4"
+            aria-label="Đề xuất nhập hàng theo ngân sách"
+            className="rounded-[14px] bg-[#FFFFFF] border-2 border-[#C6DFD2] px-5 py-4 sm:px-6 sm:py-5 space-y-4"
           >
-            {reorderItems.length > 0 ? (
+            {reorderItems.length > 0 || isCustomPreviewActive ? (
               <>
-                <div className="space-y-1.5 min-w-0">
-                  <p className="text-xs sm:text-[13px] font-medium text-[#526058] tnum">
-                    Đề xuất nhập hàng cho {horizonDays} ngày tới
-                  </p>
-                  <p className="text-2xl sm:text-[28px] font-bold tracking-[-0.015em] text-[#111C16] tnum leading-tight">
-                    {formatVnd(spendNeeded)}
-                  </p>
-                  <p className="text-xs sm:text-[13px] text-[#526058] tnum">
-                    {reorderCount} mặt hàng cần nhập
-                    {fullNeedVnd > budgetVnd
-                      ? ` · Trong hạn mức ${formatCompactVnd(budgetVnd)} (nhập đủ cần ${formatCompactVnd(fullNeedVnd)})`
-                      : ""}
-                  </p>
-                  {!isExpired && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                      <span className="text-[11px] text-[#6E7B73] mr-0.5">Chọn nhanh vốn:</span>
-                      {[3_000_000, 5_000_000, 10_000_000].map((quickBudget) => (
-                        <Link
-                          key={quickBudget}
-                          to="/app/orders"
-                          onClick={() => setDraftBudgetVnd(quickBudget)}
-                          className="px-2.5 py-1 rounded-[7px] border border-[#D4E6DC] bg-[#F5FAF7] hover:bg-[#E7F4EC] text-[#0F7B4F] text-xs font-semibold transition-colors tnum"
-                        >
-                          {formatCompactVnd(quickBudget)}
-                        </Link>
-                      ))}
-                    </div>
+                <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-xs sm:text-[13px] font-semibold text-[#0F7B4F]">
+                      Đề xuất nhập hàng theo ngân sách ({selectedRangeDays} ngày)
+                    </p>
+                    <p className="text-2xl sm:text-[28px] font-bold tracking-[-0.015em] text-[#111C16] tnum leading-tight">
+                      {customPreviewQuery.isFetching && isCustomPreviewActive
+                        ? "Đang tính..."
+                        : formatVnd(
+                            isCustomPreviewActive && customPreviewQuery.data
+                              ? customPreviewQuery.data.total_cost_vnd
+                              : spendNeeded
+                          )}
+                    </p>
+                    <p className="text-xs sm:text-[13px] text-[#526058] tnum">
+                      {isCustomPreviewActive && customPreviewQuery.data
+                        ? customPreviewQuery.data.item_count
+                        : reorderCount}{" "}
+                      mặt hàng cần nhập
+                      {(() => {
+                        const needRef =
+                          isCustomPreviewActive &&
+                          customPreviewQuery.data?.recommended_full_spend_vnd
+                            ? customPreviewQuery.data.recommended_full_spend_vnd
+                            : fullNeedVnd;
+                        return needRef > effectiveCustomBudget && effectiveCustomBudget > 0
+                          ? ` · Nhập đủ toàn bộ cần ${formatCompactVnd(needRef)}`
+                          : "";
+                      })()}
+                    </p>
+                  </div>
+
+                  {isExpired ? (
+                    <Link
+                      to="/app/checkout"
+                      className="min-h-[44px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <Lock className="w-4 h-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                      <span>Gia hạn để lên đơn nhập</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                    </Link>
+                  ) : (
+                    <Link
+                      to="/app/orders"
+                      onClick={() => {
+                        if (effectiveCustomBudget > 0) {
+                          setDraftBudgetVnd(effectiveCustomBudget);
+                        }
+                        if (mappedRangeHorizon !== horizonDays) {
+                          setHorizonDays(mappedRangeHorizon);
+                        }
+                      }}
+                      className="min-h-[44px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
+                    >
+                      <ShoppingCart className="w-4 h-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
+                      <span>Lên đơn nhập</span>
+                      <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                    </Link>
                   )}
                 </div>
 
-                {isExpired ? (
-                  <Link
-                    to="/app/checkout"
-                    className="min-h-[44px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    <Lock className="w-4 h-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
-                    <span>Gia hạn để lên đơn nhập</span>
-                    <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                  </Link>
-                ) : (
-                  <Link
-                    to="/app/orders"
-                    onClick={() => {
-                      if (spendNeeded > 0) {
-                        setDraftBudgetVnd(Math.max(spendNeeded, budgetVnd));
-                      }
-                    }}
-                    className="min-h-[44px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
-                  >
-                    <ShoppingCart className="w-4 h-4 shrink-0" strokeWidth={1.7} aria-hidden="true" />
-                    <span>Lên đơn nhập</span>
-                    <ArrowRight className="w-4 h-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
-                  </Link>
+                {/* Inline editable budget + From/To date range controls */}
+                {!isExpired && (
+                  <div className="pt-3 border-t border-[#E6EFEA] grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                    <div className="md:col-span-5 space-y-1">
+                      <label
+                        htmlFor="home-custom-budget"
+                        className="block text-[11px] font-semibold text-[#526058]"
+                      >
+                        Số tiền ngân sách bạn muốn chi (VNĐ)
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <div className="relative flex-1">
+                          <input
+                            id="home-custom-budget"
+                            type="text"
+                            inputMode="numeric"
+                            value={budgetInputText}
+                            onChange={(e) => {
+                              const num = parseBudgetDigits(e.target.value);
+                              setBudgetEdited(true);
+                              setBudgetInputText(num > 0 ? formatBudgetDigits(num) : "");
+                            }}
+                            placeholder="Nhập số tiền, vd 5.000.000"
+                            className="w-full min-h-[38px] pl-3 pr-8 rounded-[8px] border border-[#CFDAD4] bg-[#FFFFFF] text-sm font-semibold text-[#111C16] tnum focus:outline-none focus:border-[#0F7B4F]"
+                          />
+                          <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-semibold text-[#6E7B73]">
+                            đ
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {[3_000_000, 5_000_000, 10_000_000].map((quickBudget) => (
+                            <button
+                              key={quickBudget}
+                              type="button"
+                              onClick={() => {
+                                setBudgetEdited(true);
+                                setBudgetInputText(formatBudgetDigits(quickBudget));
+                              }}
+                              className={`px-2 py-1.5 rounded-[7px] border text-[11px] font-semibold transition-colors cursor-pointer tnum ${
+                                effectiveCustomBudget === quickBudget
+                                  ? "bg-[#0F7B4F] border-[#0F7B4F] text-[#FFFFFF]"
+                                  : "bg-[#F5FAF7] border-[#D4E6DC] text-[#0F7B4F] hover:bg-[#E7F4EC]"
+                              }`}
+                            >
+                              {formatCompactVnd(quickBudget)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="md:col-span-7 grid grid-cols-2 gap-2.5">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="home-plan-from"
+                          className="block text-[11px] font-semibold text-[#526058]"
+                        >
+                          Từ ngày
+                        </label>
+                        <input
+                          id="home-plan-from"
+                          type="date"
+                          value={planFromDate}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setPlanFromDate(val);
+                            if (val && planToDate && val >= planToDate) {
+                              const d = new Date(`${val}T00:00:00Z`);
+                              d.setUTCDate(d.getUTCDate() + 7);
+                              setPlanToDate(d.toISOString().slice(0, 10));
+                            }
+                          }}
+                          className="w-full min-h-[38px] px-2.5 rounded-[8px] border border-[#CFDAD4] bg-[#FFFFFF] text-xs sm:text-sm font-medium text-[#111C16] tnum focus:outline-none focus:border-[#0F7B4F]"
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="home-plan-to"
+                          className="block text-[11px] font-semibold text-[#526058]"
+                        >
+                          Đến ngày
+                        </label>
+                        <input
+                          id="home-plan-to"
+                          type="date"
+                          min={planFromDate}
+                          value={planToDate}
+                          onChange={(e) => setPlanToDate(e.target.value)}
+                          className="w-full min-h-[38px] px-2.5 rounded-[8px] border border-[#CFDAD4] bg-[#FFFFFF] text-xs sm:text-sm font-medium text-[#111C16] tnum focus:outline-none focus:border-[#0F7B4F]"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 )}
               </>
             ) : (
