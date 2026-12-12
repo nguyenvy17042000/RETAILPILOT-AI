@@ -1076,7 +1076,7 @@ class PresetOptionOut(BaseModel):
 class OrderCompareBudgetsRequest(BaseModel):
     """Input payload for comparing multiple real OR-Tools budget scenarios side-by-side."""
 
-    horizon_days: Literal[7, 14, 30] = 7
+    horizon_days: int = Field(default=7, ge=1, le=90)
     risk_level: Literal["conservative", "expected", "optimistic"] = "expected"
     budgets_vnd: list[float] | None = Field(default=None, min_length=2, max_length=6)
     include_skus: list[str] | None = None
@@ -1121,7 +1121,7 @@ class OrderCompareBudgetsResponse(BaseModel):
 class OrderOptimizeRequest(BaseModel):
     """Input payload for 2-step order optimization and manual quantity preview."""
 
-    horizon_days: Literal[7, 14, 30] = 7
+    horizon_days: int = Field(default=7, ge=1, le=90)
     preset_mode: Literal["saving", "balanced", "strong", "custom"] = "balanced"
     budget_vnd: float | None = None
     risk_level: Literal["conservative", "expected", "optimistic"] = "expected"
@@ -1352,7 +1352,7 @@ class CopilotAskRequest(BaseModel):
     """Natural-language question payload for Grocery AI Copilot."""
 
     question: str = Field(min_length=1, max_length=2000)
-    horizon_days: Literal[7, 14, 30] = 7
+    horizon_days: int = Field(default=7, ge=1, le=90)
     current_budget_vnd: float | None = Field(default=None, gt=0)
     session_id: int | None = Field(default=None, gt=0)
     current_page: str | None = Field(default=None, max_length=64)
@@ -1485,7 +1485,7 @@ class CopilotAskResponse(BaseModel):
 class CopilotSimulateBudgetRequest(BaseModel):
     """Read-only interactive What-if Simulator request executing real OR-Tools MIP optimization."""
 
-    horizon_days: Literal[7, 14, 30] = 7
+    horizon_days: int = Field(default=7, ge=1, le=90)
     budget_vnd: float = Field(gt=0)
 
     @field_validator("budget_vnd")
