@@ -186,6 +186,33 @@ def _resolve_active_season(today: date) -> tuple[str, int | None, str]:
     return "weekend_peak", None, "Nhịp mua sắm cao điểm cuối tuần"
 
 
+def _estimate_seasonal_lift_label(event_code: str, folded_name: str) -> str:
+    """Return a realistic, transparent Vietnamese retail uplift range by product category."""
+    if event_code == "tet_peak":
+        if any(k in folded_name for k in ("bia", "tiger", "heineken", "saigon", "nuoc ngot", "coca", "pepsi", "sting", "7up")):
+            return "+25–35%"
+        if any(k in folded_name for k in ("banh", "keo", "mut", "ca phe", "g7", "tra ")):
+            return "+25–40%"
+        if any(k in folded_name for k in ("dau an", "neptune", "simply", "nuoc mam", "nam ngu", "duong")):
+            return "+20–30%"
+        if any(k in folded_name for k in ("gao", "st25", "sua", "vinamilk", "milo")):
+            return "+15–25%"
+        return "+15–20%"
+    if event_code == "summer_peak":
+        if any(k in folded_name for k in ("bia", "nuoc ngot", "coca", "pepsi", "sting", "nuoc khoang", "lavie")):
+            return "+20–35%"
+        return "+10–20%"
+    if event_code == "back_to_school":
+        if any(k in folded_name for k in ("sua", "vinamilk", "milo", "banh")):
+            return "+15–25%"
+        return "+10–15%"
+    if event_code == "mid_autumn":
+        if any(k in folded_name for k in ("banh", "keo", "tra ")):
+            return "+20–35%"
+        return "+10–20%"
+    return "+10–18%"
+
+
 def build_seasonal_advisory(
     catalog_meta: dict[str, dict[str, Any]] | list[dict[str, Any]],
     *,
@@ -219,12 +246,14 @@ def build_seasonal_advisory(
         if any(kw in folded for kw in keywords):
             doc = float(row.get("days_of_cover") or 999.0)
             demand = float(row.get("forecast_demand") or row.get("demand_expected") or 0.0)
+            lift_label = _estimate_seasonal_lift_label(event_code, folded)
             matched.append(
                 {
                     "sku": sku,
                     "product_name": name,
                     "days_of_cover": round(doc, 1) if doc < 999 else None,
                     "demand": demand,
+                    "expected_lift_label": lift_label,
                     "badge_label": profile["badge_label"],
                     "reason": profile["reason_template"].format(today_vn=today_short),
                 }

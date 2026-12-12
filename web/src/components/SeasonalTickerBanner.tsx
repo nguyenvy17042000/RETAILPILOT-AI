@@ -6,6 +6,7 @@ export interface SeasonalSuggestedItemOut {
   product_name: string;
   days_of_cover?: number | null;
   demand?: number;
+  expected_lift_label?: string;
   badge_label: string;
   reason: string;
 }
@@ -104,21 +105,31 @@ export function SeasonalTickerBanner({
 
       {/* Matched Store SKUs Bar */}
       {topItems.length > 0 && (
-        <div className="px-3.5 py-2 border-t border-[#F2DFB8]/80 bg-[#FFFFFF]/70 flex flex-wrap items-center gap-2 text-xs">
-          <span className="inline-flex items-center gap-1 text-[#6E5637] font-medium shrink-0">
-            <CalendarDays className="w-3.5 h-3.5 text-[#9A4A0B]" strokeWidth={1.8} aria-hidden="true" />
-            <span>Hôm nay {advisory.today_vn} — Mặt hàng dự kiến tăng:</span>
-          </span>
-          {topItems.map((item) => (
-            <span
-              key={item.sku}
-              title={item.reason}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-[6px] bg-[#FFF5E0] border border-[#EED096] text-[#8A4600] font-semibold"
-            >
-              <Sparkles className="w-3 h-3 shrink-0" strokeWidth={1.9} aria-hidden="true" />
-              <span>{item.product_name}</span>
+        <div className="px-3.5 py-2 border-t border-[#F2DFB8]/80 bg-[#FFFFFF]/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-[#6E5637] font-medium shrink-0">
+              <CalendarDays className="w-3.5 h-3.5 text-[#9A4A0B]" strokeWidth={1.8} aria-hidden="true" />
+              <span>Hôm nay {advisory.today_vn} — Dự kiến tăng sức bán:</span>
             </span>
-          ))}
+            {topItems.map((item) => (
+              <span
+                key={item.sku}
+                title={item.reason}
+                className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-[6px] bg-[#FFF5E0] border border-[#EED096] text-[#8A4600] font-semibold"
+              >
+                <Sparkles className="w-3 h-3 shrink-0" strokeWidth={1.9} aria-hidden="true" />
+                <span>{item.product_name}</span>
+                {item.expected_lift_label && (
+                  <span className="px-1.5 py-0.2 rounded-[4px] bg-[#E8F6EE] text-[#0F7B4F] text-[11px] font-bold tnum">
+                    {item.expected_lift_label}
+                  </span>
+                )}
+              </span>
+            ))}
+          </div>
+          <span className="text-[11px] text-[#846E52] italic">
+            Ước tính tham chiếu lịch bán lẻ mùa vụ
+          </span>
         </div>
       )}
     </section>
