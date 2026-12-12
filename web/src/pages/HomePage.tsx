@@ -913,9 +913,9 @@ export function HomePage() {
           >
             {reorderItems.length > 0 ? (
               <>
-                <div className="space-y-1 min-w-0">
+                <div className="space-y-1.5 min-w-0">
                   <p className="text-xs sm:text-[13px] font-medium text-[#526058] tnum">
-                    Đề xuất nhập hàng theo ngân sách {formatCompactVnd(budgetVnd)} ({horizonDays} ngày)
+                    Đề xuất nhập hàng cho {horizonDays} ngày tới
                   </p>
                   <p className="text-2xl sm:text-[28px] font-bold tracking-[-0.015em] text-[#111C16] tnum leading-tight">
                     {formatVnd(spendNeeded)}
@@ -923,9 +923,24 @@ export function HomePage() {
                   <p className="text-xs sm:text-[13px] text-[#526058] tnum">
                     {reorderCount} mặt hàng cần nhập
                     {fullNeedVnd > budgetVnd
-                      ? ` · Nếu nhập đủ toàn bộ: ${formatCompactVnd(fullNeedVnd)}`
+                      ? ` · Trong hạn mức ${formatCompactVnd(budgetVnd)} (nhập đủ cần ${formatCompactVnd(fullNeedVnd)})`
                       : ""}
                   </p>
+                  {!isExpired && (
+                    <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                      <span className="text-[11px] text-[#6E7B73] mr-0.5">Chọn nhanh vốn:</span>
+                      {[3_000_000, 5_000_000, 10_000_000].map((quickBudget) => (
+                        <Link
+                          key={quickBudget}
+                          to="/app/orders"
+                          onClick={() => setDraftBudgetVnd(quickBudget)}
+                          className="px-2.5 py-1 rounded-[7px] border border-[#D4E6DC] bg-[#F5FAF7] hover:bg-[#E7F4EC] text-[#0F7B4F] text-xs font-semibold transition-colors tnum"
+                        >
+                          {formatCompactVnd(quickBudget)}
+                        </Link>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {isExpired ? (
@@ -941,8 +956,8 @@ export function HomePage() {
                   <Link
                     to="/app/orders"
                     onClick={() => {
-                      if (budgetVnd > 0) {
-                        setDraftBudgetVnd(budgetVnd);
+                      if (spendNeeded > 0) {
+                        setDraftBudgetVnd(Math.max(spendNeeded, budgetVnd));
                       }
                     }}
                     className="min-h-[44px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0 transition-colors"
