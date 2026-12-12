@@ -765,7 +765,7 @@ export function ConnectKiotVietPage() {
                       </div>
                     )}
 
-                    <form onSubmit={(e) => void handleDiscover(e)} className="space-y-5" noValidate>
+                    <form onSubmit={(e) => void handleDiscover(e)} className="space-y-5" autoComplete="off" noValidate>
                       {/* Visual Step-by-Step Guide Callout */}
                       <div className="rounded-[12px] bg-[#F6F7F6] border border-[#E3E7E4] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
                         <div className="space-y-1 min-w-0">
@@ -910,9 +910,14 @@ export function ConnectKiotVietPage() {
                           <input
                             ref={clientIdInputRef}
                             id="kv-client-id"
-                            name="client_id"
+                            name="kv_api_client_id"
                             type="text"
                             autoComplete="off"
+                            autoCorrect="off"
+                            autoCapitalize="off"
+                            spellCheck={false}
+                            data-lpignore="true"
+                            data-1p-ignore="true"
                             aria-invalid={clientIdLooksLikeEmail}
                             aria-describedby={clientIdLooksLikeEmail ? "kv-client-id-email-warning" : undefined}
                             value={clientId}
@@ -953,9 +958,11 @@ export function ConnectKiotVietPage() {
                           <div className="relative">
                             <input
                               id="kv-client-secret"
-                              name="client_secret"
+                              name="kv_api_client_secret"
                               type={showSecret ? "text" : "password"}
-                              autoComplete="off"
+                              autoComplete="new-password"
+                              data-lpignore="true"
+                              data-1p-ignore="true"
                               value={clientSecret}
                               onChange={(e) => {
                                 setClientSecret(e.target.value);

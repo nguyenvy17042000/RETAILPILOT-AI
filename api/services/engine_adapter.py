@@ -29,6 +29,7 @@ from src.planning_inputs import (
     stock_matches_sales_cutoff,
 )
 from src.simulator import build_sku_items
+from src.unit_normalizer import normalize_bundle_units
 
 
 DEFAULT_SUPPLIER_LABEL = "Nhà cung cấp chung"
@@ -515,6 +516,12 @@ def run_upload_analysis(
         if err_bundle is not None:
             return err_bundle
 
+    # Standardize mixed retail units (e.g., 6 lon = 1 lốc, gạo -> Kg) BEFORE reconciliation & forecasting
+    sales_ds, stock_pf, terms_pf, unit_normalizations = normalize_bundle_units(
+        sales_ds, stock_pf, terms_pf
+    )
+    assert stock_pf is not None
+
     rec = reconcile_planning_inputs(
         sales_ds,
         stock_pf,
@@ -622,6 +629,9 @@ def run_upload_analysis(
     status: Literal["ready", "needs_fix", "failed"] = "ready" if len(ready_skus) >= 1 else "needs_fix"
 
     forecast_payload = _serialize_forecast_payload(fc_res, active_days, short_history_fallback)
+    forecast_payload["seasonality_diagnostics"] = _json_safe(
+        fc_res.seasonality_diagnostics if fc_res is not None else {}
+    )
     coverage_meta = dict(
         sales_ds.coverage_metadata
         or build_coverage_metadata(
@@ -668,6 +678,7 @@ def run_upload_analysis(
         "warnings": warnings,
         "coverage": coverage_meta,
         "forecast_readiness": readiness,
+        "unit_normalizations": unit_normalizations,
     })
 
     return AnalysisBundle(

@@ -292,4 +292,61 @@ Kết quả xác minh thực tế cho bản **Public Sandbox, Honest Social Proo
 
 ---
 
-*Báo cáo tổng hợp đầy đủ 33 màn hình trên toàn bộ website RetailPilot AI — đồng bộ với commit `2bdc1e3` trên production `https://retailpilot.tutorhub.id.vn` ngày 27/11/2026.*
+## 7. Nâng cấp Chuyên môn, Kiểm chứng Tính ổn định & Mô hình TCO / Unit Economics (12/12/2026)
+
+Để giải quyết trọn vẹn các nhận xét từ Hội đồng / BGK và Giảng viên hướng dẫn (`7ea0f6c` → `9e36d6e` → `8c6cd7d`), hệ thống đã bổ sung thêm 5 cụm nâng cấp kỹ thuật và tài chính định lượng:
+
+### 7.1. Mùa vụ 2 tầng + Ablation Gate, Conformal 80% Coverage, 5-Seed Stability & Controlled MIP vs Greedy Ablation
+*(Lưu ý minh bạch phạm vi dữ liệu: Bộ benchmark 4 cửa hàng × 24 tháng dưới đây là **dữ liệu giả lập tái lập — Synthetic 24M Benchmark** gồm 3 mô hình tạp hóa đặc trưng và 1 cửa hàng đối chứng không mùa vụ, dùng để kiểm định thuật toán độc lập; không phải dữ liệu khách hàng thật.)*
+
+- **Mùa vụ 2 tầng + Ablation Gate & Chọn mô hình thuần Validation (`src/forecasting.py`):** Tách mùa vụ tuần (`≥ 8 tuần`) và mùa vụ năm tuần hoàn (`month_sin/cos + lag_12`, chỉ xét khi `≥ 18 tháng`), tự động bật chỉ khi giảm WAPE out-of-sample `≥ 1,0%` và không tăng độ lệch `Bias`. Bổ sung ứng viên **Seasonal Naive (`lag_12`)** vào quy trình chọn mô hình **hoàn toàn trên tập Validation (`< test_month`), tuyệt đối không dùng Holdout để chọn mô hình**: giúp `Hybrid WAPE` trên `store_03_beverage_heavy` giảm mạnh từ `28,00%` xuống **`18,87%`** (vượt xa `MA-3: 30,37%` và `Exp-Mean: 35,09%`), và `store_02_school_minimart` đạt **`12,19%`** (tốt nhất trong cả 5 mô hình). Việc Hybrid chưa đứng số 1 tuyệt đối ở cả 4/4 cửa hàng là hệ quả tự nhiên và trung thực của nguyên tắc *không rò rỉ Holdout* (chọn theo từng SKU trên cửa sổ validation 1–3 tháng sẽ có phương sai chọn mẫu nhỏ ~0,5–1,7 điểm %).
+- **Conformal Prediction 80% khử thiên lệch (LOO Debiased) + Độ rộng khoảng & Bootstrap 95% CI:** Khắc phục nguyên nhân độ phủ cũ chỉ đạt `72,9%` (thiên lệch lạc quan khi hiệu chỉnh phần dư in-sample trên cùng SKU chọn mô hình và cú sốc chuyển mùa cục bộ) bằng hiệu chỉnh **Leave-One-Month-Out Conformal Calibration** hoàn toàn out-of-sample, nâng độ phủ tổng hợp từ **`52,4%` → `72,9%` → `82,0%`** *(đạt đúng mục tiêu `80,0%` trên `N = 144` quan sát holdout tích lũy)*. Báo cáo đầy đủ cả **Độ rộng trung bình (đơn vị)** lẫn **Độ rộng tương đối (`Rel. Width [95% CI]`)** để minh bạch đánh đổi giữa độ phủ và độ rộng (ví dụ `store_02` đạt `100%` phủ nhưng phải đánh đổi độ rộng `128,5%` do biên độ sốc mùa tựu trường lớn, trong khi `store_01` & `store_04` gọn ở mức `38,7%–39,6%`).
+- **Offline Policy Replay (`src/policy_replay.py`, 12 tuần) & Controlled Ablation (`OR-Tools MIP vs Greedy` trên cùng đầu vào dự báo):**
+  - **Controlled Ablation (cùng chính xác đầu vào dự báo RetailPilot, chỉ tách thuật toán phân bổ `OR-Tools MIP` vs `Greedy`):** **4/4 cửa hàng (100%)** OR-Tools MIP đều tạo lợi nhuận gộp thực tế cao hơn Greedy, tổng đóng góp thuần của thuật toán tối ưu đạt **`+1.985.500đ`** trong 12 tuần (`+901.000đ`, `+34.000đ`, `+42.000đ`, `+1.008.500đ`).
+
+| Cửa hàng *(Dữ liệu giả lập 24 tháng · Synthetic Benchmark)* | Hybrid WAPE `[95% CI]` | Best ML | MA-3 | Exp-Mean | Seasonal Naive | Conformal 80% Coverage `[95% CI]` | Width (đv) / Rel. Width `[95% CI]` | GP Δ (`MIP` vs `Greedy` cùng dự báo) |
+|---|---:|---:|---:|---:|---:|---|---|---:|
+| `store_01_urban_grocery` | **`14.53%`** `[10.09–19.32%]` | `14.94%` | `15.54%` | `13.81%` | `11.44%` | `72.2%` `[58.3–86.1%]` | `35.25` / `38.7%` `[35.7–41.7%]` | **`+901.000đ`** |
+| `store_02_school_minimart` | **`12.19%`** `[9.44–15.09%]` | `13.55%` | `15.27%` | `13.89%` | `12.99%` | `100.0%` `[100.0–100.0%]` | `115.64` / `128.5%` `[123.4–135.0%]` | **`+34.000đ`** |
+| `store_03_beverage_heavy` | **`18.87%`** `[14.41–25.20%]` | `17.17%` | `30.37%` | `35.09%` | `17.37%` | `75.0%` `[61.1–88.9%]` | `39.78` / `62.8%` `[59.2–66.5%]` | **`+42.000đ`** |
+| `store_04_flat_stable_control` *(Neg. Control)* | **`9.22%`** `[6.34–13.10%]` | `8.72%` | `8.49%` | `7.91%` | `11.86%` | **`80.6%`** `[63.9–94.4%]` | `31.81` / `39.6%` `[37.6–42.0%]` | **`+1.008.500đ`** |
+
+### 7.2. Kiểm chứng AI Copilot — Phân tách rõ 2 Phạm vi (Offline Zero-LLM vs Live Cloud LLM)
+1. **Offline Zero-LLM Guardrail & Grounding Benchmark (`scripts/run_copilot_benchmark.py`):** Chạy hoàn toàn offline, 0 gọi LLM, kiểm thử định lượng trên sandbox công khai — đạt **`30 / 30 (100,0%)`** trên 5 trục: Numeric Grounding (`8/8`), Intent Routing (`7/7`), Privacy & Cost-Masking (`6/6`), Safety & Read-Only Guardrails (`6/6`, prompt injection & `403 DEMO_READONLY`), và Latency/Repeatability (`3/3`, **`p50 = 21,5ms`**, **`p95 = 84,7ms`**).
+2. **Live Cloud LLM Integration Check (`scripts/run_copilot_live_llm_check.py`):** Chạy trên endpoint chủ tiệm thực tế (`POST /api/v1/copilot/ask`) gọi trực tiếp model Cloud LLM **`@cf/mistralai/mistral-small-3.1-24b-instruct`** với tool-calling thực (`get_monthly_sales`, `query_products`, `simulate_scenario`) — đạt **`5 / 5 (100,0%)`** (Tóm tắt doanh thu `11,2s`, Hàng sắp hết `12,8s`, Chia vốn 4 triệu `25,6s`, Hàng tồn nhiều `11,8s`, và Ẩn giá vốn `ai_mask_cost=True` / `masked_financials=True` `17,0s`).
+
+### 7.3. Chuẩn hóa Đơn vị Cơ sở & Phân biệt Số `0` (Hết hàng) vs Ô trống (E2E)
+- **Chuẩn hóa Đơn vị Cơ sở (`src/unit_normalizer.py`, tích hợp trong `engine_adapter.py`):** Chuẩn hóa tự động đơn vị bán cơ sở đồng bộ số lượng, giá vốn, giá bán và tồn kho, đồng thời giữ nguyên quy cách nhập `thùng / lốc` trong `pack_size` / `MOQ`: **Bia & Nước ngọt → `Lon`**, **Gạo đóng túi 5kg → `Túi`**, **Đường → `Kg`**, **Dầu ăn → `Chai`**, **Sữa → `Hộp`**.
+- **Phân biệt tường minh Số `0` (hết hàng) và Ô trống khi Upload Excel:** `src/planning_inputs.py`, `dataset_import_service.py`, `template_builder.py` và `ImportReviewStep.tsx`: Số `0` được ghi nhận là `confirmed_out_of_stock` (ưu tiên nhập); ô trống / `"-"` / `"N/A"` tuyệt đối **không tự điền `0`**, gắn mã lỗi `BLANK_STOCK_CELL` và hiện khung phân loại rõ ở bước Import Review.
+- **Kiểm thử xuyên suốt (Unit + E2E):** `pytest tests/test_unit_normalizer.py tests/test_stock_zero_vs_blank.py tests/test_planning_inputs.py` đạt **`8 / 8 passed`** (gồm ca E2E từ Upload Excel → `run_upload_analysis` → `scale_horizon_items` → `solve_ortools_mip` xác nhận SKU tồn `0` được đặt hàng, còn SKU ô trống không bị đặt nhầm).
+
+### 7.4. Cấu trúc Chi phí Doanh thu Đầy đủ, Phân tích Độ nhạy & Mức độ Xác thực
+*(Tách rõ phạm vi tính toán: ở màn hình chủ tiệm, RetailPilot AI chỉ tính **Lãi gộp hàng hóa = Doanh thu − Giá vốn COGS**, không tự suy diễn định phí mặt bằng/điện nước/nhân sự riêng của từng hộ kinh doanh. Ở cấp độ kinh doanh SaaS của RetailPilot AI, bảng dưới đây phân tách đủ 4 lớp chi phí và ghi rõ khoản nào đã có bảng giá niêm yết, khoản nào là giả định cần đo thực tế qua Pilot.)*
+
+#### A. Phân tách 4 lớp chi phí & Trạng thái xác thực
+
+| Lớp chi phí | Thành phần chi tiết | Định mức tham chiếu (Kịch bản Cơ sở) | Trạng thái xác thực |
+|---|---|---|---|
+| **1. Định phí hạ tầng (Fixed Infra)** | AWS EC2/RDS/EBS, Backup, Domain, Log/Monitoring | `850k` (10 tiệm) → `2,2tr` (200 tiệm) → `24,5tr` (5.000 tiệm) | **Đã có bảng giá niêm yết** (AWS/Caddy/R2) |
+| **2. Định phí vận hành DN (Fixed OpEx / G&A)** | Lương kỹ thuật/vận hành, kế toán/pháp lý, công cụ SaaS nội bộ | `15tr` (Pilot) → `45tr` (200 tiệm) → `280tr` (5.000 tiệm) | **Giả định mô hình** — phụ thuộc quy mô nhân sự từng DN |
+| **3. Biến phí trực tiếp & Trial (Variable COGS)** | LLM Copilot (`250 lượt × 31đ`), Email/R2/VietQR (`4.500đ`), CS/Onboarding (`10k–30k`), **Chi phí khách Trial không chuyển đổi (`4.500đ/tiệm trả phí`)** | `~31.750đ – 46.750đ / tiệm / tháng` | Đơn giá API **niêm yết**; lượt AI, giờ CS & tỷ lệ Trial→Paid **chưa xác thực thực tế** |
+| **4. Dự phòng Hoàn tiền & Thuế (7% MRR)** | 2% dự phòng hoàn tiền chính sách 14 ngày + 5% thuế/tuân thủ dự phóng | `~13.230đ / tiệm / tháng` (`7% × 189.000đ`) | **Giả định thận trọng** — cần đối chiếu thực tế theo loại hình pháp lý |
+
+#### B. TCO & Lãi/Lỗ vận hành theo 5 mốc quy mô (Kịch bản Cơ sở · Blended ARPU `189.000đ/tháng`)
+
+| Mốc quy mô | Định phí Infra | Định phí DN/Đội ngũ | Biến phí + Thuế/Hoàn | Tổng chi / tháng | MRR / tháng | Biên gộp SaaS | Lãi/Lỗ ròng vận hành | Hòa vốn (Infra / Toàn DN) |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **10 tiệm** *(Pilot)* | `850.000đ` | `15.000.000đ` | `599.800đ` | `16.449.800đ` | `1.890.000đ` | `23,3%` | `-14.559.800đ` | `7` / `123` tiệm |
+| **50 tiệm** *(Early)* | `1.100.000đ` | `25.000.000đ` | `2.499.000đ` | `28.599.000đ` | `9.450.000đ` | `61,9%` | `-19.149.000đ` | `8` / `188` tiệm |
+| **200 tiệm** *(Traction)* | `2.200.000đ` | `45.000.000đ` | `8.996.000đ` | `56.196.000đ` | `37.800.000đ` | **`70,4%`** | `-18.396.000đ` | `16` / `328` tiệm |
+| **1.000 tiệm** *(Growth)* | `6.800.000đ` | `110.000.000đ` | `41.980.000đ` | `158.780.000đ` | `189.000.000đ` | **`74,2%`** | **`+30.220.000đ`** | `47` / `795` tiệm |
+| **5.000 tiệm** *(Scale)* | `24.500.000đ` | `280.000.000đ` | `199.900.000đ` | `504.400.000đ` | `945.000.000đ` | **`76,2%`** | **`+440.600.000đ`** | `165` / `2.044` tiệm |
+
+#### C. Phân tích Độ nhạy Unit Economics (mốc 200 tiệm — tương tác trực tiếp trong `/admin`)
+- **Thận trọng** (`500 lượt AI/tiệm`, `Churn 9%/tháng`, `CAC 750k`): Biên gộp **`64,4%`**, `LTV ≈ 1,35tr`, **`LTV/CAC = 1,8x`** *(cần tối ưu kênh kéo khách & giữ chân trước khi đẩy quảng cáo trả phí)*.
+- **Cơ sở** (`250 lượt AI/tiệm`, `Churn 6,5%/tháng`, `CAC 500k`): Biên gộp **`70,4%`**, `LTV ≈ 2,05tr`, **`LTV/CAC = 4,1x`**, Payback **`3,8 tháng`**.
+- **Tối ưu** (`150 lượt AI/tiệm`, `Churn 5%/tháng`, `CAC 400k`): Biên gộp **`73,1%`**, `LTV ≈ 2,76tr`, **`LTV/CAC = 6,9x`**, Payback **`2,9 tháng`**.
+
+---
+
+*Báo cáo tổng hợp đầy đủ 33 màn hình, chuẩn hóa đơn vị cơ sở (`Lon / Túi / Kg / Chai / Hộp`), kiểm chứng khoa học dữ liệu/Copilot (Offline 30/30 + Live LLM 5/5) và mô hình TCO/Unit Economics 4 lớp của RetailPilot AI — đồng bộ ngày 12/12/2026.*

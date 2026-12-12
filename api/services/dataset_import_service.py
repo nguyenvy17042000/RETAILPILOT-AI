@@ -592,7 +592,31 @@ def resolve_and_prepare_import(
         filenames["terms"] = terms_orig_name
         disk_files["terms"] = (terms_orig_name, terms_store_bytes)
 
+    stock_vals_map = (
+        ((bundle.snapshot_dict or {}).get("stock_and_terms") or {}).get("stock_values") or {}
+        if isinstance(bundle.snapshot_dict, dict)
+        else {}
+    )
+    confirmed_zero_stock_count = sum(
+        1 for val in stock_vals_map.values() if isinstance(val, (int, float)) and float(val) == 0.0
+    )
+    blank_stock_count = sum(
+        1
+        for iss in (bundle.reconciliation_issues or [])
+        if isinstance(iss, dict) and iss.get("Mã lỗi") == "BLANK_STOCK_CELL"
+    )
+    import_summary_json["confirmed_zero_stock_count"] = int(confirmed_zero_stock_count)
+    import_summary_json["blank_stock_count"] = int(blank_stock_count)
+
     combined_warnings = list(bundle.warnings)
+    if blank_stock_count > 0:
+        blank_warn = (
+            f"Phát hiện {blank_stock_count} mặt hàng để trống ô Tồn kho. "
+            "Hệ thống KHÔNG tự coi ô trống là 0 (hết hàng) để tránh gợi ý nhập sai — "
+            "vui lòng điền số 0 nếu mặt hàng thực sự đã hết."
+        )
+        if blank_warn not in combined_warnings:
+            combined_warnings.insert(0, blank_warn)
     for mw in extra_warnings:
         if mw and mw not in combined_warnings:
             combined_warnings.append(mw)

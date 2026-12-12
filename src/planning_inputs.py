@@ -22,6 +22,8 @@ class PlanningFile:
     branches: set[str]
     dates: set[str]
     issues: list[dict]
+    blank_stock_skus: list[str] = field(default_factory=list)
+    confirmed_zero_stock_skus: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -62,8 +64,27 @@ _LABELS = {
 }
 
 
-def _issue(file: str, message: str, row: int | None = None, sku: str | None = None) -> dict:
-    return {"File": file, "Dòng": row, "Mã hàng": sku, "Cần xử lý": message}
+_BLANK_NUMERIC_TOKENS = {"", "-", "--", "—", "–", "n/a", "na", "null", "none", "nan"}
+
+
+def _is_blank_numeric_cell(value: object) -> bool:
+    cleaned = _clean_str(value)
+    if not cleaned:
+        return True
+    return cleaned.casefold() in _BLANK_NUMERIC_TOKENS
+
+
+def _issue(
+    file: str,
+    message: str,
+    row: int | None = None,
+    sku: str | None = None,
+    code: str | None = None,
+) -> dict:
+    entry = {"File": file, "Dòng": row, "Mã hàng": sku, "Cần xử lý": message}
+    if code:
+        entry["Mã lỗi"] = code
+    return entry
 
 
 def read_planning_file(
@@ -91,6 +112,8 @@ def read_planning_file(
     branches: set[str] = set()
     dates: set[str] = set()
     issues: list[dict] = []
+    blank_stock_skus: list[str] = []
+    confirmed_zero_stock_skus: list[str] = []
     for i, raw in enumerate(frame.to_dict("records"), start=2):
         values = {key: raw.get(col) for key, col in mapping.items()}
         if not any(_clean_str(value) for value in values.values()):
@@ -108,46 +131,67 @@ def read_planning_file(
             issues.append(_issue(name, "Mã hàng bị lặp. Giữ một dòng đã xác nhận cho mỗi mã.", i, sku))
             continue
         seen.add(sku)
-        errors = []
+        errors: list[tuple[str, str | None]] = []
         values["unit"] = _clean_str(values["unit"])
         if not values["unit"]:
-            errors.append("Thiếu ĐVT.")
+            errors.append(("Thiếu ĐVT.", None))
         for key in ("date", "arrival", "quote_date"):
             if key in values:
                 original = _clean_str(values[key])
                 values[key] = _parse_date(values[key]) if original else None
                 if original and values[key] is None:
-                    errors.append(f"Ngày không hợp lệ ở cột {mapping[key]}.")
+                    errors.append((f"Ngày không hợp lệ ở cột {mapping[key]}.", None))
         if values.get("date"):
             dates.add(values["date"])
         for key in (*required_numbers, "incoming", "lead_days"):
             if key not in values:
                 continue
-            original = _clean_str(values[key])
-            if not original:
+            if _is_blank_numeric_cell(values[key]):
                 values[key] = None
-                if key in required_numbers:
-                    errors.append(f"Thiếu {_LABELS[key]}.")
+                if key == "stock":
+                    blank_stock_skus.append(sku)
+                    errors.append((
+                        "Ô Tồn kho đang để trống (chưa rõ tồn kho — hệ thống KHÔNG tự coi là 0/hết hàng; hãy điền số 0 nếu thực sự đã hết hàng).",
+                        "BLANK_STOCK_CELL",
+                    ))
+                elif key in required_numbers:
+                    errors.append((f"Thiếu {_LABELS[key]}.", None))
                 continue
             value, ambiguous = parse_number(values[key], locale=number_locale)
             integral = key in {"pack", "minimum", "lead_days"}
             positive = key in {"price", "pack", "minimum"}
             if (ambiguous or not math.isfinite(value) or value < 0
                     or (positive and value == 0) or (integral and not value.is_integer())):
-                errors.append(f"{_LABELS[key]} không hợp lệ hoặc có định dạng số mơ hồ.")
+                err_code = "INVALID_STOCK_VALUE" if key == "stock" else None
+                errors.append((f"{_LABELS[key]} không hợp lệ hoặc có định dạng số mơ hồ.", err_code))
             else:
                 values[key] = value
+                if key == "stock":
+                    if value == 0:
+                        values["stock_status"] = "confirmed_out_of_stock"
+                        confirmed_zero_stock_skus.append(sku)
+                    else:
+                        values["stock_status"] = "in_stock"
         if kind == "stock":
             has_incoming = isinstance(values["incoming"], (int, float)) and values["incoming"] > 0
             if has_incoming != bool(values["arrival"]):
-                errors.append("Số lượng đang về và ngày dự kiến nhập cần khớp.")
+                errors.append(("Số lượng đang về và ngày dự kiến nhập cần khớp.", None))
             if values["arrival"] and values["date"] and values["arrival"] < values["date"]:
-                errors.append("Ngày dự kiến nhập đứng trước ngày chốt tồn.")
-        for message in errors:
-            issues.append(_issue(name, message, i, sku))
+                errors.append(("Ngày dự kiến nhập đứng trước ngày chốt tồn.", None))
+        for message, code in errors:
+            issues.append(_issue(name, message, i, sku, code=code))
         if not errors:
             records[sku] = {**values, "row": i}
-    return PlanningFile(name, records, len(seen), branches, dates, issues)
+    return PlanningFile(
+        name,
+        records,
+        len(seen),
+        branches,
+        dates,
+        issues,
+        blank_stock_skus=blank_stock_skus,
+        confirmed_zero_stock_skus=confirmed_zero_stock_skus,
+    )
 
 
 def _unit_key(value: str | None) -> str:
