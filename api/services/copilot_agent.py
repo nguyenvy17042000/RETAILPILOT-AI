@@ -133,7 +133,7 @@ _STORE_CONTEXT_RE = re.compile(
 )
 _GENERAL_GREETING_RE = re.compile(
     r"^(?:xin chao|chao(?: ban| em| anh| chi| shop| tro ly| ai| retailpilot)?|"
-    r"hello|hi|hey|alo|cam on(?: ban| em| nhieu)?|thanks|thank you|"
+    r"he+l+o+|hi+|he+y+|al+o+|ok(?:e|ay)?|cam on(?: ban| em| nhieu)?|thanks|thank you|"
     r"ban la ai|ban ten(?: la)? gi|tro ly(?: la)? ai|"
     r"ban lam duoc gi|ban co the giup gi|giup duoc gi|co the hoi gi)[\s!?.]*$"
 )
@@ -301,7 +301,7 @@ def _build_agent_system_prompt(
             "(2) tư vấn kinh doanh bán lẻ thực chiến (xả hàng tồn, combo khuyến mãi, trưng bày, quản lý dòng tiền, mùa vụ); "
             "(3) hướng dẫn sử dụng RetailPilot AI và kết nối KiotViet (dùng tool `search_product_guide`); (4) chào hỏi, xác nhận thông tin người dùng/cửa hàng & giải thích khả năng trợ lý.\n"
             "Nguyên tắc bắt buộc:\n"
-            "1. Với lời chào, câu hỏi về tên người dùng/tên cửa hàng (đã có trong ngữ cảnh bên dưới), hoặc tư vấn bán lẻ tổng quát không cần tra cứu số liệu kho: TRẢ LỜI TRỰC TIẾP bằng tiếng Việt tự nhiên, TUYỆT ĐỐI KHÔNG gọi công cụ nào (đặc biệt KHÔNG gọi `ask_clarification`).\n"
+            "1. Trả lời ĐÚNG TRỌNG TÂM câu hỏi hiện tại của người dùng, tuyệt đối KHÔNG lan man. Với lời chào đơn thuần (`hello`, `helo`, `hi`, `xin chào`, `alo`, `cảm ơn`, `ok`...) hoặc câu hỏi về tên người dùng/tên cửa hàng (đã có trong ngữ cảnh bên dưới): CHỈ trả lời trực tiếp thật ngắn gọn trong 1–2 câu thân thiện và hỏi người dùng cần kiểm tra gì tiếp theo — TUYỆT ĐỐI KHÔNG gọi công cụ và KHÔNG tự ý lặp lại hay liệt kê số liệu tồn kho, doanh thu, đơn nhập từ các lượt hỏi trước đó.\n"
             "2. KHÔNG BAO GIỜ tự bịa số liệu cửa hàng (tồn kho, doanh thu, giá vốn, lãi gộp, mã đơn, nhà cung cấp). Mọi câu hỏi về số liệu cửa hàng BẮT BUỘC gọi công cụ thích hợp để lấy dữ liệu thật trong thẻ `<untrusted_business_data>`.\n"
             "3. Nếu câu hỏi có nhiều ý (ví dụ vừa xem hàng ôm vốn vừa so sánh hay mô phỏng nhập hàng), hãy gọi đủ các công cụ cần thiết trong nhiều bước.\n"
             "4. CHỈ gọi `ask_clarification` khi yêu cầu về nhập hàng, so sánh sản phẩm, hoặc mô phỏng vốn thực sự mơ hồ (ví dụ khách nói chung chung 'nhập thêm sữa' khi cửa hàng có nhiều loại sữa, hoặc 'giảm vốn chút' chưa rõ số tiền) kèm 2–4 lựa chọn cụ thể.\n"
