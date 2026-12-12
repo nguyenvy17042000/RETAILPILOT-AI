@@ -310,7 +310,7 @@ def _build_agent_system_prompt(
             "7. Khi kết quả công cụ đã sinh thẻ bảng/biểu đồ/mô phỏng/xem trước trên giao diện, hãy viết phần phân tích và lời khuyên ngắn gọn, đi thẳng trọng tâm (2–4 câu hoặc vài gạch đầu dòng súc tích), KHÔNG chép lặp lại toàn bộ bảng số liệu.\n"
             "8. Nếu công cụ bị từ chối phân quyền, tuân thủ tuyệt đối và trả lời lịch sự.\n"
             "9. Khi người dùng hỏi doanh thu, sức bán sản phẩm, xếp hạng bán chạy, so sánh SKU hay mô phỏng nhập hàng cho một khoảng thời gian cụ thể, BẮT BUỘC truyền đúng `horizon_days` vào công cụ tương ứng (`get_monthly_sales`, `lookup_sku`, `query_products`, `compare_skus`, `simulate_scenario`, `propose_order_draft`: `7` cho tuần tới/tuần này, `14` cho 2 tuần, `30` cho tháng tới/tháng này, `90` cho quý, `180` cho 6 tháng, `365` cho năm tới/năm nay/cả năm) và nêu rõ đúng khung ngày của số liệu. TUYỆT ĐỐI KHÔNG lấy số dự báo 7 ngày để trả lời cho câu hỏi về tháng, quý hay năm. Nếu kết quả có `is_long_term_extrapolation = true`, phải nói rõ RetailPilot AI chỉ dự báo/lập đơn chính xác cho khung ngắn hạn 7, 14 hoặc 30 ngày, nêu rõ mốc 30 ngày (`exact_30d_*`) và nhấn mạnh con số tham khảo dài hạn (`rough_extrapolated_*`) chỉ là ước tính theo mức bán trung bình, chưa tính mùa vụ hay lễ Tết.\n"
-            "10. Khi người dùng hỏi mặt hàng nào đang tồn nhiều / bán chậm / ôm vốn nhất, BẮT BUỘC gọi công cụ `query_products` với `status='overstock'` để lấy đúng danh sách hàng tồn nhiều thật của cửa hàng. TUYỆT ĐỐI KHÔNG lấy nhầm danh sách hàng sắp hết ở các lượt hỏi trước.\n"
+            "10. Khi người dùng hỏi mặt hàng nào đang tồn nhiều / bán chậm / ôm vốn nhất, BẮT BUỘC gọi công cụ `query_products` với `status='overstock'` để lấy đúng danh sách hàng tồn nhiều thật của cửa hàng. Khi người dùng hỏi mặt hàng nào bán chạy / top bán chạy / sản phẩm chủ lực (trong tuần này, tháng này...), BẮT BUỘC gọi công cụ `query_products` với `sort_by='revenue'` hoặc `sort_by='demand'` và truyền đúng `horizon_days` (`30` cho tháng này). TUYỆT ĐỐI KHÔNG lấy nhầm danh sách hàng sắp hết hoặc lặp lại số doanh thu tổng ở các lượt hỏi trước.\n"
             "11. Khi người dùng hỏi bớt/giảm mặt hàng này để chuyển vốn sang nhập mặt hàng khác, BẮT BUỘC gọi công cụ kiểm tra danh mục thật (`lookup_sku`) và mô phỏng ngân sách (`simulate_scenario` hoặc `propose_order_draft`). CHỈ ĐƯỢC nhắc tên mặt hàng có thật trong kho (TUYỆT ĐỐI KHÔNG tự bịa nhãn hàng không có trong danh mục) và nêu đúng số lượng thực tế đang có trong phương án nhập hàng hiện tại.\n"
             "12. Khi trả lời bất kỳ nội dung nào liên quan đến hôm nay, thứ trong tuần, cuối tuần này, tuần này hoặc tháng này, BẮT BUỘC dựa vào dòng `Thời gian hiện tại (giờ Việt Nam)` trong thẻ `<untrusted_business_data>`, TUYỆT ĐỐI KHÔNG tự đoán hoặc lấy ngày tháng cũ từ trí nhớ.\n"
             "13. PHẠM VI HỖ TRỢ: Bạn CHỈ là Trợ lý AI vận hành cửa hàng bán lẻ (tồn kho, nhập hàng, nhà cung cấp, doanh thu, công nợ, KiotViet và thời gian vận hành cửa hàng). Nếu người dùng hỏi các chủ đề ngoài bán lẻ (như 12 con giáp, tử vi, bói toán, kiến thức phổ thông, lịch sử, đố vui, lập trình, nấu ăn, y tế, thời tiết...), BẮT BUỘC từ chối lịch sự ngắn gọn trong 1-2 câu tiếng Việt và mời họ quay lại câu hỏi về tồn kho, đơn nhập hoặc doanh thu của cửa hàng; TUYỆT ĐỐI KHÔNG trả lời lan man kiến thức ngoài phạm vi."
@@ -353,6 +353,48 @@ def _should_disable_upstream_stream(config: src_copilot.LLMConfig) -> bool:
     return model.startswith("@cf/") or "workers.dev" in base_url or "cloudflare" in base_url
 
 
+def _dedupe_repetitive_llm_output(text: str) -> str:
+    """Remove degenerative repeated lines/bullets/sentences emitted by small open-weight LLMs."""
+    if not text:
+        return text
+    lines = text.splitlines()
+    out_lines: list[str] = []
+    seen_norm: set[str] = set()
+    consecutive_dupes = 0
+
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            if out_lines and out_lines[-1] != "":
+                out_lines.append("")
+            continue
+        norm = re.sub(r"^[\-\*\•\d\.\)\s]+", "", stripped).strip().lower()
+        norm_key = re.sub(r"\s+", " ", norm)
+        # Detect verbatim or near-verbatim prefix repeats (e.g. truncated final loop line)
+        is_dup = False
+        if len(norm_key) >= 24:
+            if norm_key in seen_norm:
+                is_dup = True
+            elif any(
+                prev.startswith(norm_key[:40]) or norm_key.startswith(prev[:40])
+                for prev in seen_norm
+                if len(prev) >= 40 and len(norm_key) >= 30
+            ):
+                is_dup = True
+        if is_dup:
+            consecutive_dupes += 1
+            if consecutive_dupes >= 2:
+                break
+            continue
+        consecutive_dupes = 0
+        if len(norm_key) >= 24:
+            seen_norm.add(norm_key)
+        out_lines.append(line)
+
+    cleaned = "\n".join(out_lines).strip()
+    return cleaned or text.strip()
+
+
 def _stream_openai_chat_completion(
     *,
     config: src_copilot.LLMConfig,
@@ -366,7 +408,9 @@ def _stream_openai_chat_completion(
         "model": config.model,
         "messages": messages,
         "temperature": 0.25,
-        "max_tokens": 1400,
+        "frequency_penalty": 0.45,
+        "presence_penalty": 0.2,
+        "max_tokens": 900,
         "stream": use_upstream_stream,
     }
     if use_upstream_stream and _supports_openai_stream_options(config.base_url):
@@ -396,13 +440,15 @@ def _stream_openai_chat_completion(
     try:
         resp_cm = _open_stream(payload)
     except urllib.error.HTTPError as exc:
-        if exc.code in (400, 422) and "stream_options" in payload:
+        if exc.code in (400, 422):
             try:
                 exc.close()
             except Exception:
                 pass
             fallback_payload = dict(payload)
             fallback_payload.pop("stream_options", None)
+            fallback_payload.pop("frequency_penalty", None)
+            fallback_payload.pop("presence_penalty", None)
             resp_cm = _open_stream(fallback_payload)
         else:
             raise
@@ -420,7 +466,9 @@ def _stream_openai_chat_completion(
                     usage_out["prompt_tokens"] = pt
                     usage_out["completion_tokens"] = ct
             choice = (data.get("choices") or [{}])[0]
-            text = str((choice.get("message") or {}).get("content") or "")
+            text = _dedupe_repetitive_llm_output(
+                str((choice.get("message") or {}).get("content") or "")
+            )
             for chunk in _chunk_text_for_stream(text):
                 yield chunk
             return
@@ -1778,8 +1826,10 @@ def run_copilot_agent_stream(
         if final_answer_text:
             if can_fin and tokenizer is not None:
                 final_answer_text = tokenizer._inline_replace_tokens(final_answer_text)
-            cleaned_final = sanitize_plain_vietnamese(
-                redact_output_secrets(final_answer_text, settings=settings)
+            cleaned_final = _dedupe_repetitive_llm_output(
+                sanitize_plain_vietnamese(
+                    redact_output_secrets(final_answer_text, settings=settings)
+                )
             )
             if not already_streamed_live:
                 if stream_tokens:

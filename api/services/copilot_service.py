@@ -838,7 +838,9 @@ def _call_openai_tool_chat(
         "model": config.model,
         "messages": messages,
         "temperature": 0.2,
-        "max_tokens": 1200,
+        "frequency_penalty": 0.45,
+        "presence_penalty": 0.2,
+        "max_tokens": 900,
     }
     if tools:
         payload["tools"] = tools
@@ -854,15 +856,32 @@ def _call_openai_tool_chat(
     if config.api_key:
         headers["Authorization"] = f"Bearer {config.api_key}"
 
-    req = urllib.request.Request(
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers=headers,
-        method="POST",
-    )
     opener = urllib.request.build_opener(src_copilot._NoLLMRedirect())
-    with opener.open(req, timeout=float(config.timeout_s)) as resp:
-        raw = resp.read().decode("utf-8", errors="replace")
+
+    def _post_chat(body_payload: dict[str, Any]) -> str:
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(body_payload, ensure_ascii=False).encode("utf-8"),
+            headers=headers,
+            method="POST",
+        )
+        with opener.open(req, timeout=float(config.timeout_s)) as resp:
+            return resp.read().decode("utf-8", errors="replace")
+
+    try:
+        raw = _post_chat(payload)
+    except urllib.error.HTTPError as exc:
+        if exc.code in (400, 422):
+            try:
+                exc.close()
+            except Exception:
+                pass
+            fallback_payload = dict(payload)
+            fallback_payload.pop("frequency_penalty", None)
+            fallback_payload.pop("presence_penalty", None)
+            raw = _post_chat(fallback_payload)
+        else:
+            raise
     data = json.loads(raw)
     choice = (data.get("choices") or [{}])[0]
     msg = choice.get("message") or {}
