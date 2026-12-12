@@ -314,11 +314,10 @@ export function HomePage() {
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
       return horizonDays;
     }
-    return Math.max(1, Math.round((endMs - startMs) / (24 * 60 * 60 * 1000)));
+    return Math.min(90, Math.max(1, Math.round((endMs - startMs) / (24 * 60 * 60 * 1000))));
   }, [planFromDate, planToDate, horizonDays]);
 
-  const mappedRangeHorizon: HorizonDays =
-    selectedRangeDays <= 10 ? 7 : selectedRangeDays <= 21 ? 14 : 30;
+  const mappedRangeHorizon: HorizonDays = selectedRangeDays;
 
   const isCustomPreviewActive =
     budgetEdited || mappedRangeHorizon !== horizonDays;

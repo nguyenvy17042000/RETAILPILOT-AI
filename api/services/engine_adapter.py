@@ -33,7 +33,7 @@ from src.unit_normalizer import normalize_bundle_units
 
 
 DEFAULT_SUPPLIER_LABEL = "Nhà cung cấp chung"
-VALID_HORIZONS = {7, 14, 30}
+VALID_HORIZONS = frozenset(range(1, 91))
 VALID_RISK_LEVELS = {"conservative", "expected", "optimistic"}
 _BRANCH_CONFLICT_MSG = "Các file có nhiều chi nhánh hoặc chi nhánh không khớp."
 _T = TypeVar("_T")
@@ -806,8 +806,8 @@ def scale_horizon_items(
     sku_overrides: dict[str, dict] | None = None,
 ) -> tuple[list[SkuInputItem], dict[str, dict]]:
     """Scale monthly SKU demand into 7/14/30-day SkuInputItems and return UI/order metadata."""
-    if isinstance(horizon_days, bool) or horizon_days not in VALID_HORIZONS:
-        raise ValueError("Khung ngày dự kiến chỉ hỗ trợ 7, 14 hoặc 30 ngày.")
+    if isinstance(horizon_days, bool) or not isinstance(horizon_days, int) or horizon_days not in VALID_HORIZONS:
+        raise ValueError("Khung ngày dự kiến chỉ hỗ trợ từ 1 đến 90 ngày.")
 
     norm_risk = "expected" if risk_level == "balanced" else risk_level
     if norm_risk not in VALID_RISK_LEVELS:

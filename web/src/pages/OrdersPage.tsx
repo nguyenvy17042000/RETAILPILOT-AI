@@ -72,7 +72,7 @@ export interface PresetOptionOut {
 }
 
 export interface OrderOptimizeRequest {
-  horizon_days: 7 | 14 | 30;
+  horizon_days: HorizonDays;
   preset_mode: PresetMode;
   budget_vnd?: number | null;
   risk_level: RiskLevel;

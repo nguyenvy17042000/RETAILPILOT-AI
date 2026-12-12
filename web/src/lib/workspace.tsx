@@ -11,7 +11,7 @@ import {
 
 import { useAuth } from "./auth";
 
-export type HorizonDays = 7 | 14 | 30;
+export type HorizonDays = number;
 
 export interface SelectedProductContext {
   sku: string;
@@ -53,8 +53,11 @@ export interface WorkspaceContextValue {
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
 function toHorizonDays(value: number | undefined): HorizonDays {
-  if (value === 14 || value === 30) {
-    return value;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const rounded = Math.round(value);
+    if (rounded >= 1 && rounded <= 90) {
+      return rounded;
+    }
   }
   return 7;
 }
