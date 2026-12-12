@@ -356,6 +356,23 @@ def main() -> int:
     pooled_cov_overall = round(weighted_cov_sum / total_holdout_obs, 1) if total_holdout_obs > 0 else 0.0
     print(f"\nPooled Holdout Total: N={total_holdout_obs} observations | Overall Conformal Coverage={pooled_cov_overall}% (target 80.0%)")
 
+    print("\n=== MODEL COMPARISON ON UNSEEN HOLDOUT (STRICT VALIDATION-ONLY SELECTION) ===\n")
+    print("| Cửa hàng | Hybrid WAPE [95% CI] | Best ML | MA-3 | Exp-Mean | Seasonal Naive | Width (units) | Rel. Width [95% CI] |")
+    print("|---|---|---|---|---|---|---:|---|")
+    for r in results:
+        hs = r.get("holdout_eval_summary") or {}
+        wape_ci = hs.get("pooled_hybrid_wape_ci95")
+        hyb_str = f"{hs.get('pooled_hybrid_wape_pct')}% [{wape_ci[0]}–{wape_ci[1]}%]" if wape_ci else f"{hs.get('pooled_hybrid_wape_pct')}%"
+        rw_ci = hs.get("relative_interval_width_ci95")
+        rw_str = f"{hs.get('relative_interval_width_pct')}% [{rw_ci[0]}–{rw_ci[1]}%]" if rw_ci else f"{hs.get('relative_interval_width_pct')}%"
+        sn_val = hs.get("pooled_seasonal_naive_wape_pct")
+        sn_str = f"{sn_val}%" if sn_val is not None else "N/A"
+        print(
+            f"| {r['store_id']} | {hyb_str} | {hs.get('pooled_ml_wape_pct')}% | "
+            f"{hs.get('pooled_ma3_wape_pct')}% | {hs.get('pooled_exp_mean_wape_pct')}% | "
+            f"{sn_str} | {hs.get('mean_interval_width_units')} | {rw_str} |"
+        )
+
     print("\n=== CONTROLLED ABLATION: OR-TOOLS MIP vs GREEDY (EXACT SAME FORECAST) ===\n")
     print("| Cửa hàng | Fill Rate (MIP vs Greedy Same-FC) | Stockout Units Δ | Realized GP Δ (MIP vs Greedy Same-FC) |")
     print("|---|---|---:|---:|")

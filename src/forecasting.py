@@ -66,6 +66,7 @@ SEASONALITY_ABLATION_MIN_GAIN_PCT = 1.0
 
 ML_MODEL_NAMES = ["RF-Residual (AI)", "RF-log1p (AI)", "GBDT-L1 (AI)"]
 BASE_MODEL_NAMES = ["Trung bình 3T (V1)", "Trung bình tích lũy (Exp-Mean)"]
+SEASONAL_NAIVE_MODEL_NAME = "Cùng kỳ năm trước (Seasonal Naive)"
 
 
 @dataclass
@@ -366,17 +367,38 @@ def _compute_conformal_q_from_backtest(
     best_ml_name: str,
     alpha: float = 0.20,
 ) -> float | None:
-    """Compute strictly causal normalized nonconformity quantile |y - y_hat| / max(y_hat, 1.0)."""
+    """Compute strictly out-of-sample normalized nonconformity quantile |y - y_hat| / max(y_hat, 1.0).
+
+    Avoids in-sample model-selection optimism bias by using leave-one-month-out
+    selection when >=2 validation months exist per SKU, and `best_ml_name` (unselected)
+    when only 1 validation month is available.
+    """
     if backtest_slice is None or backtest_slice.empty:
         return None
     scores: list[float] = []
     for _, grp in backtest_slice.groupby("sku"):
-        selected, _, _ = _forecast_scores(grp, best_ml_name)
-        yt = grp["actual"].to_numpy(dtype=float)
-        yp = np.maximum(0.0, grp[selected].to_numpy(dtype=float))
-        scale = np.maximum(yp, 1.0)
-        s = np.abs(yt - yp) / scale
-        scores.extend(s[np.isfinite(s)].tolist())
+        if len(grp) >= 2:
+            for idx_pos in range(len(grp)):
+                row = grp.iloc[idx_pos]
+                loo_hist = grp.drop(grp.index[idx_pos])
+                row_has_sn = (
+                    SEASONAL_NAIVE_MODEL_NAME in grp.columns
+                    and pd.notna(row.get(SEASONAL_NAIVE_MODEL_NAME))
+                )
+                selected, _, _ = _forecast_scores(
+                    loo_hist, best_ml_name, allow_seasonal_naive=row_has_sn
+                )
+                yt = float(row["actual"])
+                yp = max(0.0, float(row[selected]))
+                s = abs(yt - yp) / max(yp, 1.0)
+                if np.isfinite(s):
+                    scores.append(s)
+        else:
+            yt = grp["actual"].to_numpy(dtype=float)
+            yp = np.maximum(0.0, grp[best_ml_name].to_numpy(dtype=float))
+            scale = np.maximum(yp, 1.0)
+            s = np.abs(yt - yp) / scale
+            scores.extend(s[np.isfinite(s)].tolist())
     return _conformal_quantile(np.asarray(scores, dtype=float), alpha=alpha)
 
 
@@ -471,14 +493,29 @@ def _units_by_sku(sales: pd.DataFrame):
     return units.drop(index=list(conflicts)).str[0], conflicts
 
 
-def _forecast_scores(history: pd.DataFrame, ml_name: str):
+def _forecast_scores(history: pd.DataFrame, ml_name: str, allow_seasonal_naive: bool = True):
     actual = history["actual"].to_numpy(dtype=float)
+    candidate_bases = list(BASE_MODEL_NAMES)
+    if (
+        allow_seasonal_naive
+        and SEASONAL_NAIVE_MODEL_NAME in history.columns
+        and len(history) > 0
+        and bool(history[SEASONAL_NAIVE_MODEL_NAME].notna().all())
+    ):
+        candidate_bases.append(SEASONAL_NAIVE_MODEL_NAME)
+
     scores = {
         model: compute_error_metrics(actual, history[model].to_numpy(dtype=float))
-        for model in [ml_name, *BASE_MODEL_NAMES]
+        for model in [ml_name, *candidate_bases]
     }
-    ma3, exp = BASE_MODEL_NAMES
-    baseline = exp if scores[exp]["WAPE"] < scores[ma3]["WAPE"] else ma3
+    baseline = min(
+        candidate_bases,
+        key=lambda m: (
+            scores[m]["WAPE"] if np.isfinite(scores[m]["WAPE"]) else np.inf,
+            scores[m]["MAE"],
+            m,
+        ),
+    )
     use_ml = scores[ml_name]["WAPE"] < scores[baseline]["WAPE"]
     return ml_name if use_ml else baseline, baseline, scores
 
@@ -488,38 +525,45 @@ def _cluster_bootstrap_ci95(
     n_boot: int = 1000,
     seed: int = 42,
 ) -> dict[str, list[float]]:
-    """SKU-cluster bootstrap 95% CI for pooled holdout WAPE (%) and interval coverage (%)."""
+    """SKU-cluster bootstrap 95% CI for pooled holdout WAPE (%), interval coverage (%), and relative interval width (%)."""
     if pooled_df.empty:
         return {}
     skus = pooled_df["sku"].unique()
     n_skus = len(skus)
     if n_skus < 2:
         return {}
+    has_width = "width" in pooled_df.columns
     grouped = {
         s: (
             g["actual"].to_numpy(dtype=float),
             g["pred"].to_numpy(dtype=float),
             g["covered"].to_numpy(dtype=float),
+            g["width"].to_numpy(dtype=float) if has_width else np.zeros(len(g), dtype=float),
         )
         for s, g in pooled_df.groupby("sku")
     }
     rng = np.random.default_rng(seed)
     wapes: list[float] = []
     covs: list[float] = []
+    rel_widths: list[float] = []
     for _ in range(n_boot):
         sampled = rng.choice(skus, size=n_skus, replace=True)
         abs_err = 0.0
         denom = 0.0
         cov_sum = 0.0
+        width_sum = 0.0
         n_obs = 0
         for s in sampled:
-            yt, yp, cv = grouped[s]
+            yt, yp, cv, wd = grouped[s]
             abs_err += float(np.sum(np.abs(yt - yp)))
             denom += float(np.sum(np.abs(yt)))
             cov_sum += float(np.sum(cv))
+            width_sum += float(np.sum(wd))
             n_obs += len(cv)
         if denom > 0:
             wapes.append(100.0 * abs_err / denom)
+            if has_width:
+                rel_widths.append(100.0 * width_sum / denom)
         if n_obs > 0:
             covs.append(100.0 * cov_sum / n_obs)
 
@@ -533,6 +577,11 @@ def _cluster_bootstrap_ci95(
         out["interval_coverage_ci95"] = [
             round(float(np.percentile(covs, 2.5)), 1),
             round(float(np.percentile(covs, 97.5)), 1),
+        ]
+    if rel_widths:
+        out["relative_interval_width_ci95"] = [
+            round(float(np.percentile(rel_widths, 2.5)), 1),
+            round(float(np.percentile(rel_widths, 97.5)), 1),
         ]
     return out
 
@@ -570,7 +619,11 @@ def _evaluate_holdouts(backtest: pd.DataFrame, months: list[str], walkforward_co
         per_sku = {sku: group for sku, group in earlier.groupby("sku")}
         for _, row in holdout.iterrows():
             history = per_sku.get(row["sku"], earlier.iloc[0:0])
-            selected, _, _ = _forecast_scores(history, best_ml)
+            row_has_sn = (
+                SEASONAL_NAIVE_MODEL_NAME in holdout.columns
+                and pd.notna(row.get(SEASONAL_NAIVE_MODEL_NAME))
+            )
+            selected, _, _ = _forecast_scores(history, best_ml, allow_seasonal_naive=row_has_sn)
             uses_ml = selected == best_ml
             ai_count += int(uses_ml)
             quantiles = (
@@ -586,15 +639,22 @@ def _evaluate_holdouts(backtest: pd.DataFrame, months: list[str], walkforward_co
             low, _, high = _rounded_bounds(bounds)
             is_cov = int(low <= row["actual"] <= high)
             covered += is_cov
-            widths.append(float(high - low))
+            width_val = float(high - low)
+            widths.append(width_val)
             predictions.append(prediction)
+            sn_val = float(row[SEASONAL_NAIVE_MODEL_NAME]) if row_has_sn else np.nan
             pooled_records.append(
                 {
                     "sku": str(row["sku"]),
                     "year_month": str(month),
                     "actual": float(row["actual"]),
                     "pred": prediction,
+                    "ml_pred": float(row[best_ml]),
+                    "ma3_pred": float(row[BASE_MODEL_NAMES[0]]),
+                    "exp_pred": float(row[BASE_MODEL_NAMES[1]]),
+                    "sn_pred": sn_val,
                     "covered": is_cov,
+                    "width": width_val,
                 }
             )
 
@@ -625,20 +685,38 @@ def _evaluate_holdouts(backtest: pd.DataFrame, months: list[str], walkforward_co
 
     if observation_total:
         pooled_df = pd.DataFrame(pooled_records)
+        actual_all = pooled_df["actual"].to_numpy(dtype=float)
         pooled_metrics = compute_error_metrics(
-            pooled_df["actual"].to_numpy(dtype=float),
+            actual_all,
             pooled_df["pred"].to_numpy(dtype=float),
         )
+        pooled_ml = compute_error_metrics(actual_all, pooled_df["ml_pred"].to_numpy(dtype=float))
+        pooled_ma3 = compute_error_metrics(actual_all, pooled_df["ma3_pred"].to_numpy(dtype=float))
+        pooled_exp = compute_error_metrics(actual_all, pooled_df["exp_pred"].to_numpy(dtype=float))
+        sn_valid = pooled_df["sn_pred"].notna()
+        pooled_sn_wape = (
+            round(float(compute_error_metrics(actual_all[sn_valid], pooled_df.loc[sn_valid, "sn_pred"].to_numpy(dtype=float))["WAPE"]), 2)
+            if bool(sn_valid.all()) and len(pooled_df) > 0
+            else None
+        )
+        denom_actual = float(np.sum(np.abs(actual_all)))
+        rel_width_pct = round(100.0 * float(np.sum(widths)) / denom_actual, 1) if denom_actual > 0 else 0.0
         ci95 = _cluster_bootstrap_ci95(pooled_df)
         latest.update(
+            selection_protocol="strict_validation_only_before_holdout",
             coverage_months=coverage_months,
             coverage_observations=observation_total,
             coverage_sku_count=len(coverage_skus),
             target_coverage_pct=80.0,
             interval_coverage_pct=round(100 * covered_total / observation_total, 1),
             mean_interval_width_units=round(float(np.mean(widths)), 2) if widths else 0.0,
+            relative_interval_width_pct=rel_width_pct,
             pooled_holdout_observations=observation_total,
             pooled_hybrid_wape_pct=round(float(pooled_metrics["WAPE"]), 2),
+            pooled_ml_wape_pct=round(float(pooled_ml["WAPE"]), 2),
+            pooled_ma3_wape_pct=round(float(pooled_ma3["WAPE"]), 2),
+            pooled_exp_mean_wape_pct=round(float(pooled_exp["WAPE"]), 2),
+            pooled_seasonal_naive_wape_pct=pooled_sn_wape,
             **ci95,
         )
     return latest
@@ -1170,6 +1248,7 @@ def run_forecasting_pipeline(
 
         base_ma3 = np.maximum(0.0, test_df["ma_3"].values)
         base_exp = np.maximum(0.0, test_df["exp_mean"].values)
+        base_sn = test_df["lag_12"].to_numpy(dtype=float) if "lag_12" in test_df.columns else np.full(len(test_df), np.nan)
 
         fold_predictions = {}
         for mname in ML_MODEL_NAMES:
@@ -1177,6 +1256,7 @@ def run_forecasting_pipeline(
             fold_predictions[mname] = point, q20, q80
 
         for row_i, (_, tr) in enumerate(test_df.iterrows()):
+            sn_raw = base_sn[row_i]
             rec = {
                 "sku": tr["eff_sku"],
                 "year_month": tr["year_month"],
@@ -1185,6 +1265,7 @@ def run_forecasting_pipeline(
                 "actual": float(tr["quantity"]),
                 "Trung bình 3T (V1)": float(base_ma3[row_i]),
                 "Trung bình tích lũy (Exp-Mean)": float(base_exp[row_i]),
+                SEASONAL_NAIVE_MODEL_NAME: float(max(0.0, sn_raw)) if np.isfinite(sn_raw) else np.nan,
             }
             for mname, (point, q20, q80) in fold_predictions.items():
                 rec[mname] = float(point[row_i])
@@ -1347,12 +1428,19 @@ def run_forecasting_pipeline(
         g_bt = bt_groups.get(str(sku), backtest_df.iloc[0:0])
         pr = prod_map.loc[sku]
 
-        sel_model, best_base_name, scores = _forecast_scores(g_bt, best_ml_name)
+        has_prod_sn = "lag_12" in pr.index and pd.notna(pr["lag_12"])
+        sel_model, best_base_name, scores = _forecast_scores(
+            g_bt, best_ml_name, allow_seasonal_naive=has_prod_sn
+        )
         m_ml, m_base = scores[best_ml_name], scores[best_base_name]
         if sel_model == best_ml_name:
             sel_source = "AI"
             point_pred = float(pr["ml_pred"])
             tq20, tq80 = pr["tree_q20"], pr["tree_q80"]
+        elif sel_model == SEASONAL_NAIVE_MODEL_NAME and has_prod_sn:
+            sel_source = "Cơ sở (Cùng kỳ năm trước)"
+            point_pred = float(max(0.0, pr["lag_12"]))
+            tq20 = tq80 = None
         else:
             sel_source = "Cơ sở (Fallback)"
             point_pred = float(pr["ma_3"] if sel_model == BASE_MODEL_NAMES[0] else pr["exp_mean"])
