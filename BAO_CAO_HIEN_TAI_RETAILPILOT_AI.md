@@ -315,19 +315,33 @@ Kết quả xác minh thực tế cho bản **Public Sandbox, Honest Social Proo
 ### 7.3. Phân biệt tường minh Số `0` (hết hàng) và Ô trống khi Upload Excel
 - `src/planning_inputs.py`, `dataset_import_service.py`, `template_builder.py` và `ImportReviewStep.tsx`: Số `0` được ghi nhận là `confirmed_out_of_stock` (ưu tiên nhập); ô trống / `"-"` / `"N/A"` tuyệt đối **không tự điền `0`**, gắn mã lỗi `BLANK_STOCK_CELL` và hiện khung phân loại rõ ở bước Import Review (`tests/test_stock_zero_vs_blank.py` + `tests/test_planning_inputs.py`: **5/5 passed**).
 
-### 7.4. Bảng Tổng hợp TCO & Unit Economics theo tháng ở 5 mốc mở rộng
-*(Đồng thời tích hợp trực quan trong `Admin Portal → Tổng quan`, chỉ tài khoản quản trị viên thấy; Blended ARPU = `189.000đ/tháng` theo 70% gói tháng `199k` + 30% gói năm `1.990k`; tỷ giá `25.500đ/USD`; biến phí kỹ thuật thận trọng `19.800đ/tiệm/tháng` gồm AI Copilot, Email Resend, R2 và VietQR).*
+### 7.4. Cấu trúc Chi phí Doanh thu Đầy đủ, Phân tích Độ nhạy & Mức độ Xác thực
+*(Tách rõ phạm vi tính toán: ở màn hình chủ tiệm, RetailPilot AI chỉ tính **Lãi gộp hàng hóa = Doanh thu − Giá vốn COGS**, không tự suy diễn định phí mặt bằng/điện nước/nhân sự riêng của từng hộ kinh doanh. Ở cấp độ kinh doanh SaaS của RetailPilot AI, bảng dưới đây phân tách đủ 4 lớp chi phí và ghi rõ khoản nào đã có bảng giá niêm yết, khoản nào là giả định cần đo thực tế qua Pilot.)*
 
-| Mốc quy mô (Cửa hàng trả phí) | Hạ tầng Cloud | Infra + Ops/CS | Biến phí AI/R2/QR | Tổng TCO / tháng | TCO / tiệm | MRR / tháng | Biên gộp | Lợi nhuận đóng góp | LTV / CAC (Payback) |
-|---|---|---:|---:|---:|---:|---:|---:|---:|---|
-| **10 tiệm** *(Pilot)* | 1× `t3.small` + PG16 | `940.000đ` | `198.000đ` | **`1.138.000đ`** | `113.800đ` | `1.890.000đ` | `39,8%` | `+752.000đ` | `1,6x` (`8,0 tháng`) |
-| **50 tiệm** *(Early)* | 1× `t3.small` + PG16 | `1.515.000đ` | `990.000đ` | **`2.505.000đ`** | `50.100đ` | `9.450.000đ` | `73,5%` | `+6.945.000đ` | `3,4x` (`4,0 tháng`) |
-| **200 tiệm** *(Traction)* | 1× `t3.medium` + RDS `t4g.micro` | `4.060.000đ` | `3.960.000đ` | **`8.020.000đ`** | `40.100đ` | `37.800.000đ` | **`78,8%`** | `+29.780.000đ` | **`4,6x`** (`3,4 tháng`) |
-| **1.000 tiệm** *(Growth)* | 2× `t3.medium` + RDS Multi-AZ | `15.610.000đ` | `19.800.000đ` | **`35.410.000đ`** | `35.410đ` | `189.000.000đ` | **`81,3%`** | `+153.590.000đ` | **`6,2x`** (`2,9 tháng`) |
-| **5.000 tiệm** *(Scale)* | 5× `c6i.large` + RDS `t4g.large` | `61.675.000đ` | `99.000.000đ` | **`160.675.000đ`** | `32.135đ` | `945.000.000đ` | **`83,0%`** | `+784.325.000đ` | **`7,0x`** (`2,9 tháng`) |
+#### A. Phân tách 4 lớp chi phí & Trạng thái xác thực
 
-- **Điểm hòa vốn hạ tầng kỹ thuật:** chỉ từ **`~6 cửa hàng trả phí`** (`6 × 189k = 1.134.000đ`).
+| Lớp chi phí | Thành phần chi tiết | Định mức tham chiếu (Kịch bản Cơ sở) | Trạng thái xác thực |
+|---|---|---|---|
+| **1. Định phí hạ tầng (Fixed Infra)** | AWS EC2/RDS/EBS, Backup, Domain, Log/Monitoring | `850k` (10 tiệm) → `2,2tr` (200 tiệm) → `24,5tr` (5.000 tiệm) | **Đã có bảng giá niêm yết** (AWS/Caddy/R2) |
+| **2. Định phí vận hành DN (Fixed OpEx / G&A)** | Lương kỹ thuật/vận hành, kế toán/pháp lý, công cụ SaaS nội bộ | `15tr` (Pilot) → `45tr` (200 tiệm) → `280tr` (5.000 tiệm) | **Giả định mô hình** — phụ thuộc quy mô nhân sự từng DN |
+| **3. Biến phí trực tiếp & Trial (Variable COGS)** | LLM Copilot (`250 lượt × 31đ`), Email/R2/VietQR (`4.500đ`), CS/Onboarding (`10k–30k`), **Chi phí khách Trial không chuyển đổi (`4.500đ/tiệm trả phí`)** | `~31.750đ – 46.750đ / tiệm / tháng` | Đơn giá API **niêm yết**; lượt AI, giờ CS & tỷ lệ Trial→Paid **chưa xác thực thực tế** |
+| **4. Dự phòng Hoàn tiền & Thuế (7% MRR)** | 2% dự phòng hoàn tiền chính sách 14 ngày + 5% thuế/tuân thủ dự phóng | `~13.230đ / tiệm / tháng` (`7% × 189.000đ`) | **Giả định thận trọng** — cần đối chiếu thực tế theo loại hình pháp lý |
+
+#### B. TCO & Lãi/Lỗ vận hành theo 5 mốc quy mô (Kịch bản Cơ sở · Blended ARPU `189.000đ/tháng`)
+
+| Mốc quy mô | Định phí Infra | Định phí DN/Đội ngũ | Biến phí + Thuế/Hoàn | Tổng chi / tháng | MRR / tháng | Biên gộp SaaS | Lãi/Lỗ ròng vận hành | Hòa vốn (Infra / Toàn DN) |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| **10 tiệm** *(Pilot)* | `850.000đ` | `15.000.000đ` | `600.000đ` | `16.450.000đ` | `1.890.000đ` | `23,3%` | `-14.560.000đ` | `~7` / `~123` tiệm |
+| **50 tiệm** *(Early)* | `1.100.000đ` | `25.000.000đ` | `2.500.000đ` | `28.600.000đ` | `9.450.000đ` | `61,9%` | `-19.150.000đ` | `~8` / `~188` tiệm |
+| **200 tiệm** *(Traction)* | `2.200.000đ` | `45.000.000đ` | `9.000.000đ` | `56.200.000đ` | `37.800.000đ` | **`70,4%`** | `-18.400.000đ` | `~16` / `~328` tiệm |
+| **1.000 tiệm** *(Growth)* | `6.800.000đ` | `110.000.000đ` | `42.000.000đ` | `158.800.000đ` | `189.000.000đ` | **`74,2%`** | **`+30.200.000đ`** | `~47` / `~795` tiệm |
+| **5.000 tiệm** *(Scale)* | `24.500.000đ` | `280.000.000đ` | `200.000.000đ` | `504.500.000đ` | `945.000.000đ` | **`76,2%`** | **`+440.500.000đ`** | `~165` / `~2.044` tiệm |
+
+#### C. Phân tích Độ nhạy Unit Economics (mốc 200 tiệm — tương tác trực tiếp trong `/admin`)
+- **Thận trọng** (`500 lượt AI/tiệm`, `Churn 9%/tháng`, `CAC 750k`): Biên gộp **`64,4%`**, `LTV ≈ 1,35tr`, **`LTV/CAC = 1,8x`** *(cần tối ưu kênh kéo khách & giữ chân trước khi đẩy quảng cáo trả phí)*.
+- **Cơ sở** (`250 lượt AI/tiệm`, `Churn 6,5%/tháng`, `CAC 500k`): Biên gộp **`70,4%`**, `LTV ≈ 2,05tr`, **`LTV/CAC = 4,1x`**, Payback **`3,8 tháng`**.
+- **Tối ưu** (`150 lượt AI/tiệm`, `Churn 5%/tháng`, `CAC 400k`): Biên gộp **`73,1%`**, `LTV ≈ 2,76tr`, **`LTV/CAC = 6,9x`**, Payback **`2,9 tháng`**.
 
 ---
 
-*Báo cáo tổng hợp đầy đủ 33 màn hình, kiểm chứng khoa học dữ liệu/Copilot và mô hình TCO/Unit Economics của RetailPilot AI — đồng bộ ngày 12/12/2026.*
+*Báo cáo tổng hợp đầy đủ 33 màn hình, chuẩn hóa đơn vị (`6 lon = 1 lốc`, `Gạo = Kg`), kiểm chứng khoa học dữ liệu/Copilot và mô hình TCO/Unit Economics đa lớp của RetailPilot AI — đồng bộ ngày 12/12/2026.*
