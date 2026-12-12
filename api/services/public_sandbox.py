@@ -229,8 +229,13 @@ def build_public_sandbox_copilot_reply(
         reverse=True,
     )
 
-    # Topic 1: Budget / capital split ("4 triệu", "ngân sách", "nhập gì", "vốn")
-    if any(kw in q_norm for kw in ("triệu", "ngân sách", "vốn", "nhập gì", "chia vốn", "ưu tiên nhập")):
+    # Topic 1: Budget / capital split ("4 triệu", "ngân sách", "nhập gì", "vốn") — exclude "đọng vốn" (overstock)
+    if (
+        "đọng vốn" not in q_norm
+        and "tồn nhiều" not in q_norm
+        and "bán chậm" not in q_norm
+        and any(kw in q_norm for kw in ("triệu", "ngân sách", "vốn", "nhập gì", "chia vốn", "ưu tiên nhập"))
+    ):
         target_budget = (
             4_000_000.0
             if "4 triệu" in q_norm

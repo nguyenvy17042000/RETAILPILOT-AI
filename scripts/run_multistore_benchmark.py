@@ -220,8 +220,43 @@ def _evaluate_store(store_id: str, store_name: str, archetype: str, df: pd.DataF
         "best_ml_model": fc.best_ml_name,
         "best_ml_wape_pct": best_ml_wape,
         "best_base_wape_pct": best_base_wape,
+        "holdout_eval_summary": fc.holdout_eval_summary,
         "seasonality_diagnostics": fc.seasonality_diagnostics,
         "policy_replay": replay.to_dict(),
+    }
+
+
+def _run_seed_stability(df: pd.DataFrame, store_id: str, seeds: list[int]) -> dict[str, Any]:
+    cov_start = str(df["date"].min())
+    cov_end = str(df["date"].max())
+    cov_meta = build_coverage_metadata(df, sales_coverage_start=cov_start, sales_coverage_end=cov_end)
+    ds = CleanDataset(
+        clean_df=df,
+        exceptions_df=df.iloc[0:0].copy(),
+        raw_candidate_count=len(df),
+        source_files=[store_id],
+        has_unit_cost=True,
+        sales_coverage_start=cov_start,
+        sales_coverage_end=cov_end,
+        coverage_metadata=cov_meta,
+    )
+    sku_summary = build_sku_summary(ds)
+    wapes: list[float] = []
+    covs: list[float] = []
+    for seed in seeds:
+        fc = run_forecasting_pipeline(ds, sku_summary, random_state=seed)
+        hs = fc.holdout_eval_summary or {}
+        if hs.get("pooled_hybrid_wape_pct") is not None:
+            wapes.append(float(hs["pooled_hybrid_wape_pct"]))
+        if hs.get("interval_coverage_pct") is not None:
+            covs.append(float(hs["interval_coverage_pct"]))
+    return {
+        "store_id": store_id,
+        "seeds": seeds,
+        "wape_mean_pct": round(float(np.mean(wapes)), 2) if wapes else None,
+        "wape_std_pct": round(float(np.std(wapes)), 3) if wapes else None,
+        "coverage_mean_pct": round(float(np.mean(covs)), 1) if covs else None,
+        "coverage_std_pct": round(float(np.std(covs)), 2) if covs else None,
     }
 
 
@@ -230,6 +265,12 @@ def main() -> int:
     parser.add_argument("--synthetic-24m", action="store_true", help="Run reproducible 4-store x 24-month benchmark")
     parser.add_argument("--data-dir", type=str, default="", help="Directory of real store CSV files")
     parser.add_argument("--eval-weeks", type=int, default=12, help="Number of rolling weeks for Offline Policy Replay")
+    parser.add_argument(
+        "--stability-seeds",
+        type=str,
+        default="7,21,42,77,123",
+        help="Comma-separated random seeds for multi-seed stability check",
+    )
     parser.add_argument(
         "--output",
         type=str,
@@ -259,22 +300,45 @@ def main() -> int:
     for sid, sname, arch, sdf in stores_to_run:
         results.append(_evaluate_store(sid, sname, arch, sdf, eval_weeks=args.eval_weeks))
 
+    seeds = [int(x.strip()) for x in (args.stability_seeds or "").split(",") if x.strip().isdigit()]
+    stability_results: list[dict[str, Any]] = []
+    if seeds:
+        for sid, _sname, _arch, sdf in stores_to_run:
+            stability_results.append(_run_seed_stability(sdf, sid, seeds))
+
     # Print crisp Markdown summary table
     print(f"\n=== MULTI-STORE BENCHMARK ({benchmark_mode}) ===\n")
     print(
-        "| Cửa hàng | Tháng | Best ML WAPE | Annual Ablation (No->With / ΔWAPE / Gate) | Weekly Ablation (ΔWAPE / Gate) | Fill Rate (MIP vs Base) | Stockout Days (MIP vs Base) | Realized GP Δ (VNĐ) |"
+        "| Cửa hàng | Holdout N | Pooled WAPE [95% CI] | Conformal 80% Coverage [95% CI] | Annual Ablation | Weekly Ablation | Fill Rate (MIP vs Base) | Realized GP Δ |"
     )
-    print("|---|---:|---:|---|---|---|---|---:|")
+    print("|---|---:|---|---|---|---|---|---:|")
+    total_holdout_obs = 0
+    weighted_cov_sum = 0.0
     for r in results:
+        hs = r.get("holdout_eval_summary") or {}
         ann = r["seasonality_diagnostics"].get("annual", {})
         wk = r["seasonality_diagnostics"].get("weekly", {})
         pr = r["policy_replay"]
         mip = pr["retailpilot_mip"]
         base = pr["baseline_ma28_greedy"]
         delta = pr["delta_mip_vs_baseline"]
+
+        n_obs = int(hs.get("pooled_holdout_observations") or 0)
+        cov_pct = float(hs.get("interval_coverage_pct") or 0.0)
+        total_holdout_obs += n_obs
+        weighted_cov_sum += n_obs * cov_pct
+
+        wape_ci = hs.get("pooled_hybrid_wape_ci95")
+        wape_str = (
+            f"{hs.get('pooled_hybrid_wape_pct')}% [{wape_ci[0]}–{wape_ci[1]}%]"
+            if wape_ci
+            else f"{hs.get('pooled_hybrid_wape_pct')}%"
+        )
+        cov_ci = hs.get("interval_coverage_ci95")
+        cov_str = f"{cov_pct}% [{cov_ci[0]}–{cov_ci[1]}%]" if cov_ci else f"{cov_pct}%"
+
         ann_str = (
-            f"{ann.get('no_season_wape_pct')}% -> {ann.get('with_season_wape_pct')}% "
-            f"(Δ{ann.get('delta_wape_pct'):+.2f}%, {'ON' if ann.get('enabled') else 'OFF'}, SN={ann.get('seasonal_naive_wape_pct')}%)"
+            f"Δ{ann.get('delta_wape_pct'):+.2f}% ({'ON' if ann.get('enabled') else 'OFF'}, SN={ann.get('seasonal_naive_wape_pct')}%)"
             if ann.get("eligible")
             else f"OFF ({ann.get('complete_months')}m)"
         )
@@ -284,16 +348,32 @@ def main() -> int:
             else "OFF"
         )
         print(
-            f"| {r['store_id']} | {r['complete_months']} | {r['best_ml_wape_pct']}% | {ann_str} | {wk_str} | "
+            f"| {r['store_id']} | {n_obs} | {wape_str} | {cov_str} | {ann_str} | {wk_str} | "
             f"{mip['realized_fill_rate_pct']}% vs {base['realized_fill_rate_pct']}% | "
-            f"{mip['realized_stockout_sku_days']} vs {base['realized_stockout_sku_days']} | "
             f"{delta['gross_profit_vnd_diff']:+,.0f}đ |"
         )
+
+    pooled_cov_overall = round(weighted_cov_sum / total_holdout_obs, 1) if total_holdout_obs > 0 else 0.0
+    print(f"\nPooled Holdout Total: N={total_holdout_obs} observations | Overall Conformal Coverage={pooled_cov_overall}% (target 80.0%)")
+
+    if stability_results:
+        print(f"\n=== MULTI-SEED STABILITY CHECK (seeds={seeds}) ===\n")
+        print("| Cửa hàng | WAPE Mean ± Std | Coverage Mean ± Std |")
+        print("|---|---|---|")
+        for st in stability_results:
+            print(
+                f"| {st['store_id']} | {st['wape_mean_pct']}% ± {st['wape_std_pct']}% | "
+                f"{st['coverage_mean_pct']}% ± {st['coverage_std_pct']}% |"
+            )
 
     out_path = Path(args.output)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     payload = {
         "benchmark_mode": benchmark_mode,
+        "pooled_holdout_observations": total_holdout_obs,
+        "pooled_conformal_coverage_pct": pooled_cov_overall,
+        "target_coverage_pct": 80.0,
+        "seed_stability": stability_results,
         "note": (
             "SYNTHETIC_24M_BENCHMARK — dữ liệu kiểm thử tái lập 4 mô hình cửa hàng x 24 tháng "
             "(gồm 1 cửa hàng negative control không mùa vụ) để kiểm định thuật toán; không phải dữ liệu khách hàng thật."

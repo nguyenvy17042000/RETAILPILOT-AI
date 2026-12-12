@@ -275,7 +275,7 @@ def _build_causal_monthly_panel(
     return panel
 
 
-def _create_model(model_name: str):
+def _create_model(model_name: str, random_state: int = RANDOM_STATE):
     if model_name == "RF-Residual (AI)":
         return RandomForestRegressor(
             criterion="squared_error",
@@ -283,7 +283,7 @@ def _create_model(model_name: str):
             max_depth=4,
             min_samples_leaf=5,
             n_jobs=1,
-            random_state=RANDOM_STATE,
+            random_state=random_state,
         )
     if model_name == "RF-log1p (AI)":
         return RandomForestRegressor(
@@ -291,7 +291,7 @@ def _create_model(model_name: str):
             max_depth=5,
             min_samples_leaf=4,
             n_jobs=1,
-            random_state=RANDOM_STATE,
+            random_state=random_state,
         )
     if model_name == "GBDT-L1 (AI)":
         return GradientBoostingRegressor(
@@ -301,7 +301,7 @@ def _create_model(model_name: str):
             learning_rate=0.05,
             min_samples_leaf=5,
             subsample=0.8,
-            random_state=RANDOM_STATE,
+            random_state=random_state,
         )
     raise ValueError(f"Unknown ML model: {model_name}")
 
@@ -311,6 +311,7 @@ def _fit_and_predict(
     train_df: pd.DataFrame,
     test_df: pd.DataFrame,
     feature_cols: list[str] | None = None,
+    random_state: int = RANDOM_STATE,
 ):
     """Fit ML model strictly on train_df and return (point_preds, tree_q20, tree_q80, trained_model)."""
     cols = feature_cols or FEATURE_COLS
@@ -318,7 +319,7 @@ def _fit_and_predict(
     y_tr = train_df["quantity"].values
     X_te = test_df[cols].values
 
-    mdl = _create_model(model_name)
+    mdl = _create_model(model_name, random_state=random_state)
 
     if model_name == "RF-Residual (AI)":
         ma_tr = train_df["ma_3"].values
@@ -348,21 +349,54 @@ def _fit_and_predict(
     return point, None, None, mdl
 
 
+def _conformal_quantile(scores: np.ndarray, alpha: float = 0.20) -> float | None:
+    """Finite-sample conformal quantile at target coverage (1 - alpha)."""
+    arr = np.asarray(scores, dtype=float)
+    arr = arr[np.isfinite(arr) & (arr >= 0.0)]
+    n = len(arr)
+    if n == 0:
+        return None
+    arr_sorted = np.sort(arr)
+    k = min(n, max(1, int(math.ceil((1.0 - alpha) * (n + 1)))))
+    return float(arr_sorted[k - 1])
+
+
+def _compute_conformal_q_from_backtest(
+    backtest_slice: pd.DataFrame,
+    best_ml_name: str,
+    alpha: float = 0.20,
+) -> float | None:
+    """Compute strictly causal normalized nonconformity quantile |y - y_hat| / max(y_hat, 1.0)."""
+    if backtest_slice is None or backtest_slice.empty:
+        return None
+    scores: list[float] = []
+    for _, grp in backtest_slice.groupby("sku"):
+        selected, _, _ = _forecast_scores(grp, best_ml_name)
+        yt = grp["actual"].to_numpy(dtype=float)
+        yp = np.maximum(0.0, grp[selected].to_numpy(dtype=float))
+        scale = np.maximum(yp, 1.0)
+        s = np.abs(yt - yp) / scale
+        scores.extend(s[np.isfinite(s)].tolist())
+    return _conformal_quantile(np.asarray(scores, dtype=float), alpha=alpha)
+
+
 def _compute_risk_interval(
     point_pred: float,
     signed_errors: np.ndarray,
     tree_q20: float | None,
     tree_q80: float | None,
+    conformal_q: float | None = None,
 ) -> tuple[float, float, float]:
     """
     Derive strictly monotonic, non-negative 3-level demand sensitivity scenarios:
     Thấp (low) <= Trung tâm (mid) <= Cao (high).
-    Combines empirical out-of-sample error quantiles with RF tree dispersion when available.
-    When mid == 0, still preserves upside risk (high > 0) if past positive surprises or tree_q80 > 0 exist.
+    Supports finite-sample normalized Conformal Prediction calibration (target 80% coverage)
+    when conformal_q is supplied from strictly prior out-of-sample folds.
     """
     mid = max(0.0, float(point_pred))
     errs = np.asarray(signed_errors, dtype=float)
     errs = errs[np.isfinite(errs)]
+    conf_valid = conformal_q is not None and np.isfinite(conformal_q) and float(conformal_q) > 0.0
 
     if mid <= 1e-9:
         pos_errs = errs[errs > 0]
@@ -382,6 +416,8 @@ def _compute_risk_interval(
             high = tree_up
         else:
             high = emp_up
+        if conf_valid:
+            high = max(high, float(conformal_q))
         return 0.0, 0.0, max(0.0, high)
 
     if len(errs) >= 2:
@@ -401,9 +437,14 @@ def _compute_risk_interval(
         half_down = emp_down
         half_up = emp_up
 
-    # Keep intervals practical and well-behaved for cash planning
-    half_down = min(half_down, 0.70 * mid)
-    half_up = min(half_up, 1.15 * max(mid, 1.0))
+    if conf_valid:
+        conf_radius = float(conformal_q) * max(mid, 1.0)
+        half_down = max(half_down, conf_radius)
+        half_up = max(half_up, conf_radius)
+    else:
+        # Keep uncalibrated fallback intervals practical for cash planning
+        half_down = min(half_down, 0.70 * mid)
+        half_up = min(half_up, 1.15 * max(mid, 1.0))
 
     low = max(0.0, mid - half_down)
     high = max(mid, mid + half_up)
@@ -442,13 +483,70 @@ def _forecast_scores(history: pd.DataFrame, ml_name: str):
     return ml_name if use_ml else baseline, baseline, scores
 
 
+def _cluster_bootstrap_ci95(
+    pooled_df: pd.DataFrame,
+    n_boot: int = 1000,
+    seed: int = 42,
+) -> dict[str, list[float]]:
+    """SKU-cluster bootstrap 95% CI for pooled holdout WAPE (%) and interval coverage (%)."""
+    if pooled_df.empty:
+        return {}
+    skus = pooled_df["sku"].unique()
+    n_skus = len(skus)
+    if n_skus < 2:
+        return {}
+    grouped = {
+        s: (
+            g["actual"].to_numpy(dtype=float),
+            g["pred"].to_numpy(dtype=float),
+            g["covered"].to_numpy(dtype=float),
+        )
+        for s, g in pooled_df.groupby("sku")
+    }
+    rng = np.random.default_rng(seed)
+    wapes: list[float] = []
+    covs: list[float] = []
+    for _ in range(n_boot):
+        sampled = rng.choice(skus, size=n_skus, replace=True)
+        abs_err = 0.0
+        denom = 0.0
+        cov_sum = 0.0
+        n_obs = 0
+        for s in sampled:
+            yt, yp, cv = grouped[s]
+            abs_err += float(np.sum(np.abs(yt - yp)))
+            denom += float(np.sum(np.abs(yt)))
+            cov_sum += float(np.sum(cv))
+            n_obs += len(cv)
+        if denom > 0:
+            wapes.append(100.0 * abs_err / denom)
+        if n_obs > 0:
+            covs.append(100.0 * cov_sum / n_obs)
+
+    out: dict[str, list[float]] = {}
+    if wapes:
+        out["pooled_hybrid_wape_ci95"] = [
+            round(float(np.percentile(wapes, 2.5)), 2),
+            round(float(np.percentile(wapes, 97.5)), 2),
+        ]
+    if covs:
+        out["interval_coverage_ci95"] = [
+            round(float(np.percentile(covs, 2.5)), 1),
+            round(float(np.percentile(covs, 97.5)), 1),
+        ]
+    return out
+
+
 def _evaluate_holdouts(backtest: pd.DataFrame, months: list[str], walkforward_count: int) -> dict:
-    """Choose models from earlier folds and assess the displayed bounds on each unseen fold."""
+    """Choose models & conformal 80% calibration from earlier folds and assess on each unseen fold."""
     latest = {}
     covered_total = 0
     observation_total = 0
     coverage_months = []
     coverage_skus = set()
+    pooled_records: list[dict] = []
+    widths: list[float] = []
+
     for month in months[1:]:
         earlier = backtest[backtest["year_month"] < month]
         holdout = backtest[(backtest["year_month"] == month) & backtest["is_causal_tier_a"]]
@@ -464,6 +562,8 @@ def _evaluate_holdouts(backtest: pd.DataFrame, months: list[str], walkforward_co
             return (wape if np.isfinite(wape) else np.inf, metrics["MAE"], model)
 
         best_ml = min(ML_MODEL_NAMES, key=rank)
+        conformal_q = _compute_conformal_q_from_backtest(selection, best_ml, alpha=0.20)
+
         predictions = []
         covered = 0
         ai_count = 0
@@ -477,10 +577,26 @@ def _evaluate_holdouts(backtest: pd.DataFrame, months: list[str], walkforward_co
                 (row.get((best_ml, "q20")), row.get((best_ml, "q80"))) if uses_ml else (None, None)
             )
             prediction = float(row[selected])
-            bounds = _compute_risk_interval(prediction, (history["actual"] - history[selected]).to_numpy(), *quantiles)
+            bounds = _compute_risk_interval(
+                prediction,
+                (history["actual"] - history[selected]).to_numpy(),
+                *quantiles,
+                conformal_q=conformal_q,
+            )
             low, _, high = _rounded_bounds(bounds)
-            covered += int(low <= row["actual"] <= high)
+            is_cov = int(low <= row["actual"] <= high)
+            covered += is_cov
+            widths.append(float(high - low))
             predictions.append(prediction)
+            pooled_records.append(
+                {
+                    "sku": str(row["sku"]),
+                    "year_month": str(month),
+                    "actual": float(row["actual"]),
+                    "pred": prediction,
+                    "covered": is_cov,
+                }
+            )
 
         y = holdout["actual"].to_numpy()
         predictions_by_type = {
@@ -508,11 +624,22 @@ def _evaluate_holdouts(backtest: pd.DataFrame, months: list[str], walkforward_co
         coverage_months.append(month)
 
     if observation_total:
+        pooled_df = pd.DataFrame(pooled_records)
+        pooled_metrics = compute_error_metrics(
+            pooled_df["actual"].to_numpy(dtype=float),
+            pooled_df["pred"].to_numpy(dtype=float),
+        )
+        ci95 = _cluster_bootstrap_ci95(pooled_df)
         latest.update(
             coverage_months=coverage_months,
             coverage_observations=observation_total,
             coverage_sku_count=len(coverage_skus),
+            target_coverage_pct=80.0,
             interval_coverage_pct=round(100 * covered_total / observation_total, 1),
+            mean_interval_width_units=round(float(np.mean(widths)), 2) if widths else 0.0,
+            pooled_holdout_observations=observation_total,
+            pooled_hybrid_wape_pct=round(float(pooled_metrics["WAPE"]), 2),
+            **ci95,
         )
     return latest
 
@@ -667,6 +794,7 @@ def _evaluate_annual_seasonality_ablation(
     best_ml_name: str,
     min_months: int = ANNUAL_SEASONALITY_MIN_MONTHS,
     min_gain_pct: float = SEASONALITY_ABLATION_MIN_GAIN_PCT,
+    random_state: int = RANDOM_STATE,
 ) -> dict:
     """Strictly causal expanding-window ablation gate for annual seasonality (month_sin/cos + lag_12 vs base)."""
     n_comp = len(complete_months)
@@ -720,8 +848,12 @@ def _evaluate_annual_seasonality_ablation(
         if len(train_base) < 5 or len(train_seas) < 5 or len(test_df) == 0:
             continue
 
-        p_base, _, _, _ = _fit_and_predict(best_ml_name, train_base, test_df, feature_cols=FEATURE_COLS)
-        p_seas, _, _, _ = _fit_and_predict(best_ml_name, train_seas, test_df, feature_cols=seasonal_cols)
+        p_base, _, _, _ = _fit_and_predict(
+            best_ml_name, train_base, test_df, feature_cols=FEATURE_COLS, random_state=random_state
+        )
+        p_seas, _, _, _ = _fit_and_predict(
+            best_ml_name, train_seas, test_df, feature_cols=seasonal_cols, random_state=random_state
+        )
         p_sn = np.maximum(0.0, test_df["lag_12"].to_numpy(dtype=float))
 
         y_actual_list.extend(test_df["quantity"].to_numpy(dtype=float).tolist())
@@ -850,6 +982,7 @@ def run_forecasting_pipeline(
     dataset: CleanDataset,
     sku_summary: pd.DataFrame,
     merge_case: bool = False,
+    random_state: int = RANDOM_STATE,
 ) -> ForecastResult:
     """Execute full Hướng 3 forecasting pipeline with strict zero-leakage chronological evaluation."""
     df = dataset.clean_df.copy()
@@ -1040,7 +1173,7 @@ def run_forecasting_pipeline(
 
         fold_predictions = {}
         for mname in ML_MODEL_NAMES:
-            point, q20, q80, _ = _fit_and_predict(mname, train_df, test_df)
+            point, q20, q80, _ = _fit_and_predict(mname, train_df, test_df, random_state=random_state)
             fold_predictions[mname] = point, q20, q80
 
         for row_i, (_, tr) in enumerate(test_df.iterrows()):
@@ -1143,6 +1276,7 @@ def run_forecasting_pipeline(
         complete_months=complete_months,
         eval_indices=eval_indices,
         best_ml_name=best_ml_name,
+        random_state=random_state,
     )
     seasonality_diagnostics = {
         "weekly": weekly_season_diag,
@@ -1169,7 +1303,7 @@ def run_forecasting_pipeline(
 
     active_feature_cols = FEATURE_COLS
     ml_point_all, tree_q20_all, tree_q80_all, prod_mdl = _fit_and_predict(
-        best_ml_name, prod_train, prod_test, feature_cols=FEATURE_COLS
+        best_ml_name, prod_train, prod_test, feature_cols=FEATURE_COLS, random_state=random_state
     )
     prod_test["ml_pred"] = ml_point_all
     prod_test["tree_q20"] = tree_q20_all if tree_q20_all is not None else np.nan
@@ -1186,7 +1320,7 @@ def run_forecasting_pipeline(
         if len(prod_train_seas) >= 5 and bool(has_lag12_mask.any()):
             seas_test = prod_test.loc[has_lag12_mask].copy()
             s_pt, s_q20, s_q80, s_mdl = _fit_and_predict(
-                best_ml_name, prod_train_seas, seas_test, feature_cols=seasonal_cols
+                best_ml_name, prod_train_seas, seas_test, feature_cols=seasonal_cols, random_state=random_state
             )
             prod_test.loc[has_lag12_mask, "ml_pred"] = s_pt
             if s_q20 is not None and s_q80 is not None:
@@ -1202,9 +1336,10 @@ def run_forecasting_pipeline(
         "importance_pct": np.round(prod_mdl.feature_importances_ * 100.0, 2),
     }).sort_values("importance_pct", ascending=False).reset_index(drop=True)
 
-    # Per-SKU out-of-sample comparison & Auto-Fallback + 3-level sensitivity scenarios + Vietnamese explanations
+    # Per-SKU out-of-sample comparison & Auto-Fallback + Conformal 80% calibrated sensitivity scenarios
     prod_map = prod_test.set_index("eff_sku")
     bt_groups = {str(k): grp for k, grp in backtest_df.groupby("sku")}
+    prod_conformal_q = _compute_conformal_q_from_backtest(lb_source, best_ml_name, alpha=0.20)
 
     sku_fc_rows = []
     for sku in tier_a_skus:
@@ -1223,7 +1358,9 @@ def run_forecasting_pipeline(
             point_pred = float(pr["ma_3"] if sel_model == BASE_MODEL_NAMES[0] else pr["exp_mean"])
             tq20 = tq80 = None
         signed_errs = (g_bt["actual"] - g_bt[sel_model]).to_numpy()
-        low, mid, high = _compute_risk_interval(point_pred, signed_errs, tq20, tq80)
+        low, mid, high = _compute_risk_interval(
+            point_pred, signed_errs, tq20, tq80, conformal_q=prod_conformal_q
+        )
         d_low, d_mid, d_high = _rounded_bounds((low, mid, high))
 
         expl = _generate_explanation_vi(
