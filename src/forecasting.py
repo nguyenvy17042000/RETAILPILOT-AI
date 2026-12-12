@@ -53,8 +53,16 @@ FEATURE_LABELS_VI = {
     "price_log": "Phân khúc mức giá sản phẩm",
     "cv_3": "Hệ số biến động sức bán",
     "spike_ratio": "Độ đột biến tháng gần nhất so với TB dài hạn",
-    "period_idx": "Yếu tố thời điểm trong năm (biết trước)",
+    "period_idx": "Chỉ số thời gian theo tháng (xu hướng)",
+    "month_sin": "Chu kỳ tháng trong năm (sin)",
+    "month_cos": "Chu kỳ tháng trong năm (cos)",
+    "lag_12": "Sản lượng cùng kỳ 12 tháng trước",
 }
+
+ANNUAL_SEASONAL_FEATURE_COLS = ["month_sin", "month_cos", "lag_12"]
+ANNUAL_SEASONALITY_MIN_MONTHS = 18
+WEEKLY_SEASONALITY_MIN_DAYS = 56
+SEASONALITY_ABLATION_MIN_GAIN_PCT = 1.0
 
 ML_MODEL_NAMES = ["RF-Residual (AI)", "RF-log1p (AI)", "GBDT-L1 (AI)"]
 BASE_MODEL_NAMES = ["Trung bình 3T (V1)", "Trung bình tích lũy (Exp-Mean)"]
@@ -81,6 +89,7 @@ class ForecastResult:
     unit_conflicts: dict[str, tuple[str, ...]] = field(default_factory=dict)
     planning_sku_df: pd.DataFrame = field(default_factory=pd.DataFrame)
     partial_actuals_df: pd.DataFrame = field(default_factory=pd.DataFrame)
+    seasonality_diagnostics: dict = field(default_factory=dict)
 
 
 def _next_year_month(ym: str) -> str:
@@ -216,6 +225,9 @@ def _build_causal_monthly_panel(
 
     month_to_idx = {m: i + 1 for i, m in enumerate(all_months)}
     panel["period_idx"] = panel["year_month"].map(month_to_idx).astype(int)
+    month_num = panel["year_month"].str.slice(5, 7).astype(int)
+    panel["month_sin"] = np.sin(2.0 * np.pi * month_num / 12.0)
+    panel["month_cos"] = np.cos(2.0 * np.pi * month_num / 12.0)
     panel = panel.sort_values(["eff_sku", "period_idx"]).reset_index(drop=True)
 
     grp = panel.groupby("eff_sku", sort=False)
@@ -228,6 +240,7 @@ def _build_causal_monthly_panel(
     panel["lag_1"] = panel["_q_s1"]
     panel["lag_2"] = grp["quantity"].shift(2)
     panel["lag_3"] = grp["quantity"].shift(3)
+    panel["lag_12"] = grp["quantity"].shift(12)
 
     g_q = panel.groupby("eff_sku", sort=False)["_q_s1"]
     panel["ma_3"] = g_q.rolling(3, min_periods=1).mean().reset_index(level=0, drop=True)
@@ -293,11 +306,17 @@ def _create_model(model_name: str):
     raise ValueError(f"Unknown ML model: {model_name}")
 
 
-def _fit_and_predict(model_name: str, train_df: pd.DataFrame, test_df: pd.DataFrame):
+def _fit_and_predict(
+    model_name: str,
+    train_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    feature_cols: list[str] | None = None,
+):
     """Fit ML model strictly on train_df and return (point_preds, tree_q20, tree_q80, trained_model)."""
-    X_tr = train_df[FEATURE_COLS].values
+    cols = feature_cols or FEATURE_COLS
+    X_tr = train_df[cols].values
     y_tr = train_df["quantity"].values
-    X_te = test_df[FEATURE_COLS].values
+    X_te = test_df[cols].values
 
     mdl = _create_model(model_name)
 
@@ -496,6 +515,260 @@ def _evaluate_holdouts(backtest: pd.DataFrame, months: list[str], walkforward_co
             interval_coverage_pct=round(100 * covered_total / observation_total, 1),
         )
     return latest
+
+
+def compute_weekday_seasonality_profile(
+    sales_df: pd.DataFrame,
+    min_days: int = WEEKLY_SEASONALITY_MIN_DAYS,
+    min_gain_pct: float = SEASONALITY_ABLATION_MIN_GAIN_PCT,
+) -> dict:
+    """Strictly causal day-of-week seasonality diagnostic & shrinkage ablation gate."""
+    neutral = {str(d): 1.0 for d in range(7)}
+    if sales_df is None or len(sales_df) == 0 or "date" not in sales_df.columns:
+        return {
+            "tier": "weekly",
+            "eligible": False,
+            "enabled": False,
+            "observed_days": 0,
+            "min_days_required": int(min_days),
+            "reason": "Chưa có dữ liệu ngày để kiểm định mùa vụ tuần.",
+            "multipliers": neutral,
+        }
+
+    work = sales_df
+    if "use_for_sku" in work.columns:
+        work = work[work["use_for_sku"]]
+    if len(work) == 0:
+        return {
+            "tier": "weekly",
+            "eligible": False,
+            "enabled": False,
+            "observed_days": 0,
+            "min_days_required": int(min_days),
+            "reason": "Chưa có dòng bán hàng hợp lệ để kiểm định mùa vụ tuần.",
+            "multipliers": neutral,
+        }
+
+    dt_series = pd.to_datetime(work["date"], errors="coerce")
+    qty_series = pd.to_numeric(work["quantity"], errors="coerce").fillna(0.0)
+    daily_raw = pd.DataFrame({"dt": dt_series, "qty": qty_series}).dropna(subset=["dt"])
+    if daily_raw.empty:
+        return {
+            "tier": "weekly",
+            "eligible": False,
+            "enabled": False,
+            "observed_days": 0,
+            "min_days_required": int(min_days),
+            "reason": "Không đọc được ngày bán hợp lệ để kiểm định mùa vụ tuần.",
+            "multipliers": neutral,
+        }
+
+    daily_raw["day"] = daily_raw["dt"].dt.normalize()
+    daily_sum = daily_raw.groupby("day")["qty"].sum().sort_index()
+    start_day, end_day = daily_sum.index.min(), daily_sum.index.max()
+    full_idx = pd.date_range(start_day, end_day, freq="D")
+    daily = daily_sum.reindex(full_idx, fill_value=0.0)
+    n_days = len(daily)
+
+    if n_days < min_days:
+        return {
+            "tier": "weekly",
+            "eligible": False,
+            "enabled": False,
+            "observed_days": int(n_days),
+            "min_days_required": int(min_days),
+            "reason": f"Chưa đủ {min_days} ngày (8 tuần) dữ liệu để kiểm định mùa vụ tuần (hiện có {n_days} ngày).",
+            "multipliers": neutral,
+        }
+
+    def _shrunk_dow_multipliers(series: pd.Series) -> dict[int, float]:
+        overall = float(series.mean())
+        if overall <= 0:
+            return {d: 1.0 for d in range(7)}
+        raw_mult: dict[int, float] = {}
+        wds = series.index.day_of_week
+        for d in range(7):
+            vals = series[wds == d]
+            n_wk = len(vals)
+            if n_wk == 0:
+                raw_mult[d] = 1.0
+            else:
+                raw_ratio = float(vals.mean()) / overall
+                alpha = n_wk / (n_wk + 3.0)
+                raw_mult[d] = alpha * raw_ratio + (1.0 - alpha) * 1.0
+        mean_m = sum(raw_mult.values()) / 7.0
+        if mean_m <= 0:
+            return {d: 1.0 for d in range(7)}
+        return {d: raw_mult[d] / mean_m for d in range(7)}
+
+    eval_len = min(28, max(14, n_days // 4))
+    eval_start = n_days - eval_len
+    actuals: list[float] = []
+    flat_preds: list[float] = []
+    dow_preds: list[float] = []
+
+    for pos in range(eval_start, n_days):
+        hist = daily.iloc[:pos]
+        if len(hist) < 28:
+            continue
+        trailing_28 = float(hist.iloc[-28:].mean())
+        mults = _shrunk_dow_multipliers(hist)
+        wd = int(daily.index[pos].day_of_week)
+        actuals.append(float(daily.iloc[pos]))
+        flat_preds.append(max(0.0, trailing_28))
+        dow_preds.append(max(0.0, trailing_28 * mults[wd]))
+
+    if not actuals:
+        return {
+            "tier": "weekly",
+            "eligible": False,
+            "enabled": False,
+            "observed_days": int(n_days),
+            "min_days_required": int(min_days),
+            "reason": "Chưa đủ ngày kiểm định out-of-sample cho mùa vụ tuần.",
+            "multipliers": neutral,
+        }
+
+    m_flat = compute_error_metrics(np.asarray(actuals), np.asarray(flat_preds))
+    m_dow = compute_error_metrics(np.asarray(actuals), np.asarray(dow_preds))
+    delta_wape = float(m_flat["WAPE"] - m_dow["WAPE"]) if (np.isfinite(m_flat["WAPE"]) and np.isfinite(m_dow["WAPE"])) else 0.0
+    bias_ok = abs(float(m_dow["Bias"])) <= max(abs(float(m_flat["Bias"])) * 1.15, 0.5)
+    enabled = bool(delta_wape >= min_gain_pct and bias_ok)
+
+    final_mults = _shrunk_dow_multipliers(daily)
+    reason = (
+        f"Mùa vụ tuần đạt ngưỡng kiểm định out-of-sample (giảm WAPE {delta_wape:.2f} điểm %)."
+        if enabled
+        else f"Tự động tắt mùa vụ tuần vì mức cải thiện ({delta_wape:+.2f} điểm %) chưa vượt ngưỡng {min_gain_pct:.1f}% hoặc tăng độ lệch."
+    )
+    return {
+        "tier": "weekly",
+        "eligible": True,
+        "enabled": enabled,
+        "observed_days": int(n_days),
+        "eval_days": len(actuals),
+        "min_days_required": int(min_days),
+        "flat_wape_pct": round(float(m_flat["WAPE"]), 2),
+        "dow_wape_pct": round(float(m_dow["WAPE"]), 2),
+        "delta_wape_pct": round(delta_wape, 2),
+        "flat_bias": round(float(m_flat["Bias"]), 2),
+        "dow_bias": round(float(m_dow["Bias"]), 2),
+        "reason": reason,
+        "multipliers": {str(d): round(final_mults[d], 4) for d in range(7)},
+    }
+
+
+def _evaluate_annual_seasonality_ablation(
+    *,
+    panel_all: pd.DataFrame,
+    sales: pd.DataFrame,
+    complete_months: list[str],
+    eval_indices: list[int],
+    best_ml_name: str,
+    min_months: int = ANNUAL_SEASONALITY_MIN_MONTHS,
+    min_gain_pct: float = SEASONALITY_ABLATION_MIN_GAIN_PCT,
+) -> dict:
+    """Strictly causal expanding-window ablation gate for annual seasonality (month_sin/cos + lag_12 vs base)."""
+    n_comp = len(complete_months)
+    if n_comp < min_months:
+        return {
+            "tier": "annual",
+            "eligible": False,
+            "enabled": False,
+            "complete_months": int(n_comp),
+            "min_months_required": int(min_months),
+            "reason": f"Chưa đủ {min_months} tháng lịch sử liên tục để kiểm định mùa vụ năm (hiện có {n_comp} tháng).",
+        }
+
+    seasonal_cols = FEATURE_COLS + ANNUAL_SEASONAL_FEATURE_COLS
+    y_actual_list: list[float] = []
+    pred_no_season: list[float] = []
+    pred_with_season: list[float] = []
+    pred_snaive: list[float] = []
+
+    for t_idx in eval_indices:
+        if t_idx <= 13:
+            continue
+        month = complete_months[t_idx - 1]
+        known_units, _ = _units_by_sku(sales[sales["year_month"] < month])
+        eligible_pool = set(_eligible_skus_before_period(panel_all, t_idx, GLOBAL_PANEL_MIN_MONTHS)) & set(known_units.index)
+        if not eligible_pool:
+            continue
+        fold_actual = sales[sales["year_month"] == month]
+        incompatible = fold_actual.loc[
+            fold_actual["unit"].ne(fold_actual["eff_sku"].map(known_units)), "eff_sku"
+        ]
+        scored_pool = eligible_pool - set(incompatible)
+
+        train_base = panel_all[
+            (panel_all["period_idx"] >= 4)
+            & (panel_all["period_idx"] < t_idx)
+            & (panel_all["eff_sku"].isin(eligible_pool))
+        ].dropna(subset=FEATURE_COLS + ["quantity"])
+
+        train_seas = panel_all[
+            (panel_all["period_idx"] >= 13)
+            & (panel_all["period_idx"] < t_idx)
+            & (panel_all["eff_sku"].isin(eligible_pool))
+        ].dropna(subset=seasonal_cols + ["quantity"])
+
+        test_df = panel_all[
+            (panel_all["period_idx"] == t_idx)
+            & (panel_all["eff_sku"].isin(scored_pool))
+        ].dropna(subset=seasonal_cols + ["quantity"])
+
+        if len(train_base) < 5 or len(train_seas) < 5 or len(test_df) == 0:
+            continue
+
+        p_base, _, _, _ = _fit_and_predict(best_ml_name, train_base, test_df, feature_cols=FEATURE_COLS)
+        p_seas, _, _, _ = _fit_and_predict(best_ml_name, train_seas, test_df, feature_cols=seasonal_cols)
+        p_sn = np.maximum(0.0, test_df["lag_12"].to_numpy(dtype=float))
+
+        y_actual_list.extend(test_df["quantity"].to_numpy(dtype=float).tolist())
+        pred_no_season.extend(p_base.tolist())
+        pred_with_season.extend(p_seas.tolist())
+        pred_snaive.extend(p_sn.tolist())
+
+    if len(y_actual_list) < 5:
+        return {
+            "tier": "annual",
+            "eligible": False,
+            "enabled": False,
+            "complete_months": int(n_comp),
+            "min_months_required": int(min_months),
+            "reason": "Chưa đủ quan sát có đủ độ trễ 12 tháng (lag_12) để kiểm định mùa vụ năm.",
+        }
+
+    yt = np.asarray(y_actual_list, dtype=float)
+    m_base = compute_error_metrics(yt, np.asarray(pred_no_season, dtype=float))
+    m_seas = compute_error_metrics(yt, np.asarray(pred_with_season, dtype=float))
+    m_sn = compute_error_metrics(yt, np.asarray(pred_snaive, dtype=float))
+
+    delta_wape = float(m_base["WAPE"] - m_seas["WAPE"]) if (np.isfinite(m_base["WAPE"]) and np.isfinite(m_seas["WAPE"])) else 0.0
+    bias_ok = abs(float(m_seas["Bias"])) <= max(abs(float(m_base["Bias"])) * 1.15, 0.5)
+    enabled = bool(delta_wape >= min_gain_pct and bias_ok)
+
+    reason = (
+        f"Mùa vụ năm đạt ngưỡng kiểm định out-of-sample (giảm WAPE {delta_wape:.2f} điểm % so với mô hình không mùa vụ)."
+        if enabled
+        else f"Tự động tắt mùa vụ năm vì mức cải thiện ({delta_wape:+.2f} điểm %) chưa vượt ngưỡng {min_gain_pct:.1f}% hoặc tăng độ lệch."
+    )
+    return {
+        "tier": "annual",
+        "eligible": True,
+        "enabled": enabled,
+        "complete_months": int(n_comp),
+        "min_months_required": int(min_months),
+        "eval_observations": len(y_actual_list),
+        "model_evaluated": best_ml_name,
+        "no_season_wape_pct": round(float(m_base["WAPE"]), 2),
+        "with_season_wape_pct": round(float(m_seas["WAPE"]), 2),
+        "seasonal_naive_wape_pct": round(float(m_sn["WAPE"]), 2),
+        "delta_wape_pct": round(delta_wape, 2),
+        "no_season_bias": round(float(m_base["Bias"]), 2),
+        "with_season_bias": round(float(m_seas["Bias"]), 2),
+        "reason": reason,
+    }
 
 
 def _generate_explanation_vi(
@@ -862,7 +1135,21 @@ def run_forecasting_pipeline(
     # Pick single global-best ML model by strictly causal out-of-sample WAPE
     best_ml_name = str(leaderboard_df[leaderboard_df["is_ml"]].iloc[0]["model"])
 
-    # Fit global-best ML model on ALL complete months (T4..T10) to predict target_period (T11 full month)
+    # 2-Tier Seasonality Diagnostics & Strictly Causal Ablation Gate
+    weekly_season_diag = compute_weekday_seasonality_profile(dataset.clean_df)
+    annual_season_diag = _evaluate_annual_seasonality_ablation(
+        panel_all=panel_all,
+        sales=sales,
+        complete_months=complete_months,
+        eval_indices=eval_indices,
+        best_ml_name=best_ml_name,
+    )
+    seasonality_diagnostics = {
+        "weekly": weekly_season_diag,
+        "annual": annual_season_diag,
+    }
+
+    # Fit global-best ML model on ALL complete months to predict target_period
     future_idx = n_comp + 1
     compatible_skus = set(plan_summary["sku"])
     prod_pool = set(_eligible_skus_before_period(panel_all, future_idx, GLOBAL_PANEL_MIN_MONTHS)) & compatible_skus
@@ -880,15 +1167,38 @@ def run_forecasting_pipeline(
         & (panel_all["eff_sku"].isin(tier_a_skus))
     ].dropna(subset=FEATURE_COLS).copy()
 
-    ml_point_all, tree_q20_all, tree_q80_all, prod_mdl = _fit_and_predict(best_ml_name, prod_train, prod_test)
+    active_feature_cols = FEATURE_COLS
+    ml_point_all, tree_q20_all, tree_q80_all, prod_mdl = _fit_and_predict(
+        best_ml_name, prod_train, prod_test, feature_cols=FEATURE_COLS
+    )
     prod_test["ml_pred"] = ml_point_all
     prod_test["tree_q20"] = tree_q20_all if tree_q20_all is not None else np.nan
     prod_test["tree_q80"] = tree_q80_all if tree_q80_all is not None else np.nan
 
+    if annual_season_diag.get("enabled"):
+        seasonal_cols = FEATURE_COLS + ANNUAL_SEASONAL_FEATURE_COLS
+        prod_train_seas = panel_all[
+            (panel_all["period_idx"] >= 13)
+            & (panel_all["period_idx"] <= n_comp)
+            & (panel_all["eff_sku"].isin(prod_pool))
+        ].dropna(subset=seasonal_cols + ["quantity"])
+        has_lag12_mask = prod_test[seasonal_cols].notna().all(axis=1)
+        if len(prod_train_seas) >= 5 and bool(has_lag12_mask.any()):
+            seas_test = prod_test.loc[has_lag12_mask].copy()
+            s_pt, s_q20, s_q80, s_mdl = _fit_and_predict(
+                best_ml_name, prod_train_seas, seas_test, feature_cols=seasonal_cols
+            )
+            prod_test.loc[has_lag12_mask, "ml_pred"] = s_pt
+            if s_q20 is not None and s_q80 is not None:
+                prod_test.loc[has_lag12_mask, "tree_q20"] = s_q20
+                prod_test.loc[has_lag12_mask, "tree_q80"] = s_q80
+            prod_mdl = s_mdl
+            active_feature_cols = seasonal_cols
+
     # Feature importance from production ML model
     fi_df = pd.DataFrame({
-        "feature": FEATURE_COLS,
-        "feature_vi": [FEATURE_LABELS_VI.get(c, c) for c in FEATURE_COLS],
+        "feature": active_feature_cols,
+        "feature_vi": [FEATURE_LABELS_VI.get(c, c) for c in active_feature_cols],
         "importance_pct": np.round(prod_mdl.feature_importances_ * 100.0, 2),
     }).sort_values("importance_pct", ascending=False).reset_index(drop=True)
 
@@ -967,6 +1277,7 @@ def run_forecasting_pipeline(
     ][["eff_sku", "year_month", "quantity"]].rename(columns={"eff_sku": "sku"}).reset_index(drop=True)
 
     holdout_summary = _evaluate_holdouts(backtest_df, eval_months, len(lb_source))
+    holdout_summary["seasonality_diagnostics"] = seasonality_diagnostics
 
     ai_count = int((sku_forecasts_df["selected_source"] == "AI").sum())
     fb_count = int(len(sku_forecasts_df) - ai_count)
@@ -990,5 +1301,6 @@ def run_forecasting_pipeline(
         feature_importance_df=fi_df,
         monthly_history_df=monthly_hist,
         holdout_eval_summary=holdout_summary,
+        seasonality_diagnostics=seasonality_diagnostics,
         **context,
     )

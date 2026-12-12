@@ -622,6 +622,9 @@ def run_upload_analysis(
     status: Literal["ready", "needs_fix", "failed"] = "ready" if len(ready_skus) >= 1 else "needs_fix"
 
     forecast_payload = _serialize_forecast_payload(fc_res, active_days, short_history_fallback)
+    forecast_payload["seasonality_diagnostics"] = _json_safe(
+        fc_res.seasonality_diagnostics if fc_res is not None else {}
+    )
     coverage_meta = dict(
         sales_ds.coverage_metadata
         or build_coverage_metadata(

@@ -74,6 +74,8 @@ export function ImportReviewStep({
   const newInvoicesCount = Number(impSum["new_invoice_count"] ?? 0);
   const newRowsCount = Number(impSum["new_row_count"] ?? 0);
   const duplicateRowsCount = Number(impSum["duplicate_unchanged_rows"] ?? 0);
+  const confirmedZeroStockCount = Number(impSum["confirmed_zero_stock_count"] ?? 0);
+  const blankStockCount = Number(impSum["blank_stock_count"] ?? 0);
   const isPartialNonSales =
     preview.update_scope === "stock_only" || preview.update_scope === "terms_only";
 
@@ -243,6 +245,27 @@ export function ImportReviewStep({
                 Hệ thống đã tự động lọc trùng và giữ nguyên lịch sử chính xác.
               </p>
             </div>
+          </div>
+        )}
+
+        {(blankStockCount > 0 || confirmedZeroStockCount > 0) && (
+          <div className="rounded-[10px] border border-[#D4E2DC] bg-[#F8FBF9] px-3.5 py-2.5 space-y-1 text-xs text-[#2B3B32]">
+            <p className="font-semibold text-[#111C16]">
+              Phân loại Tồn kho: Số 0 (hết hàng) và Ô trống (chưa rõ tồn)
+            </p>
+            {confirmedZeroStockCount > 0 && (
+              <p className="tnum">
+                • <strong className="text-[#C0362C]">Đã hết hàng (Tồn = 0):</strong>{" "}
+                {confirmedZeroStockCount} mặt hàng — sẽ được ưu tiên gợi ý nhập.
+              </p>
+            )}
+            {blankStockCount > 0 && (
+              <p className="tnum">
+                • <strong className="text-[#B45309]">Ô Tồn kho để trống:</strong> {blankStockCount}{" "}
+                mặt hàng — hệ thống <strong>không</strong> tự điền 0 để tránh gợi ý nhập thừa; hãy
+                điền số 0 nếu mặt hàng thực sự đã hết.
+              </p>
+            )}
           </div>
         )}
 

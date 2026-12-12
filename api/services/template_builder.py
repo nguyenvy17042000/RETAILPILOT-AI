@@ -331,7 +331,12 @@ def build_stock_template_bytes() -> bytes:
         [
             ("Mã hàng", "Bắt buộc", "Mã hàng (SKU) khớp 100% với cột Mã hàng trong file Bán hàng", "HH001"),
             ("Tên hàng", "Khuyến nghị", "Tên hàng giúp đối chiếu nhanh khi kiểm tra dữ liệu", "Mì Hảo Hảo tôm chua cay"),
-            ("Tồn kho hiện tại", "Bắt buộc", "Số lượng hàng thực tế có thể bán ngay lúc chốt tồn", "4"),
+            (
+                "Tồn kho hiện tại",
+                "Bắt buộc",
+                "Số lượng hàng thực tế có thể bán. Nhập số 0 nếu đã hết hàng; KHÔNG để trống ô Tồn kho (ô trống được hiểu là chưa kiểm kho, không tự coi là 0)",
+                "4 (hoặc 0 nếu hết)",
+            ),
             ("ĐVT", "Bắt buộc", "Đơn vị tính khớp với ĐVT trong file Bán hàng", "Thùng"),
             ("Ngày chốt tồn", "Khuyến nghị", "Ngày kiểm kê tồn kho (nên gần ngày bán mới nhất)", today_iso),
             ("Chi nhánh", "Tùy chọn", "Tên cửa hàng/chi nhánh (để trống hoặc dùng 1 tên thống nhất)", _BRANCH_DEFAULT),
