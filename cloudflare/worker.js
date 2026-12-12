@@ -446,30 +446,31 @@ export default {
         temperature: typeof body.temperature === "number" ? body.temperature : 0.2,
         max_tokens: typeof body.max_tokens === "number" ? Math.min(body.max_tokens, 2048) : 1200,
       };
+      if (typeof body.frequency_penalty === "number") {
+        aiInput.frequency_penalty = body.frequency_penalty;
+      }
+      if (typeof body.presence_penalty === "number") {
+        aiInput.presence_penalty = body.presence_penalty;
+      }
       if (hasTools) {
         aiInput.tools = body.tools;
       }
 
-      const gatewayId = String(env.AI_GATEWAY_ID || "retailpilot-ai").trim();
+      const gatewayId = String(env.AI_GATEWAY_ID || "").trim();
+      const runPayload = wantStream ? { ...aiInput, stream: true } : aiInput;
+      const runOptions = gatewayId
+        ? {
+            gateway: {
+              id: gatewayId,
+              skipCache: true,
+            },
+          }
+        : undefined;
       let aiRaw;
       try {
-        aiRaw = await env.AI.run(
-          targetModel,
-          wantStream ? { ...aiInput, stream: true } : aiInput,
-          wantStream
-            ? {
-                gateway: {
-                  id: gatewayId,
-                  skipCache: true,
-                },
-              }
-            : {
-                gateway: {
-                  id: gatewayId,
-                  skipCache: true,
-                },
-              }
-        );
+        aiRaw = runOptions
+          ? await env.AI.run(targetModel, runPayload, runOptions)
+          : await env.AI.run(targetModel, runPayload);
       } catch (err) {
         return jsonResponse(
           {
