@@ -56,6 +56,7 @@ from api.schemas import (
 )
 from api.services.copilot_service import format_vnd_compact, sanitize_plain_vietnamese
 from api.services.engine_adapter import DEFAULT_SUPPLIER_LABEL, _json_safe, scale_horizon_items
+from api.services.seasonal_advisory import build_seasonal_advisory
 from api.services.feature_flags import is_feature_enabled, resolve_effective_plan_code
 from api.services.kiotviet_po_service import (
     KiotVietPoUpstreamError,
@@ -683,6 +684,13 @@ def _compute_order_plan(
     ordered_count = sum(1 for it in plan_items if it.order_qty > 0)
     total_units = sum(it.order_qty for it in plan_items)
     warnings = _build_plain_order_warnings(final_res, meta, effective_budget, payload.horizon_days)
+    seasonal_adv = build_seasonal_advisory(meta)
+    seasonal_sku_set = set(seasonal_adv.get("matched_skus") or [])
+    seasonal_badge = str(seasonal_adv.get("badge_label") or "")
+    if seasonal_sku_set and seasonal_badge:
+        for it in plan_items:
+            if it.sku in seasonal_sku_set and seasonal_badge not in (it.reason or ""):
+                it.reason = f"{seasonal_badge} · {it.reason}" if it.reason else seasonal_badge
 
     opt_resp = OrderOptimizeResponse(
         horizon_days=payload.horizon_days,
@@ -702,6 +710,7 @@ def _compute_order_plan(
         items=plan_items,
         supplier_groups=supplier_groups,
         warnings=warnings,
+        seasonal_advisory=seasonal_adv,
     )
     return _ComputedOrderPlan(
         response=opt_resp,

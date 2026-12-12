@@ -46,6 +46,7 @@ from api.schemas import (
     OverstockItem,
 )
 from api.services.engine_adapter import VALID_HORIZONS, scale_horizon_items
+from api.services.seasonal_advisory import build_seasonal_advisory
 from src.optimizer import ScenarioParams, SkuInputItem, solve_ortools_mip
 
 router = APIRouter(tags=["dashboard"])
@@ -680,6 +681,7 @@ def get_dashboard_summary(
         last_synced_at=last_synced_at,
         unselected_low_stock_count=unselected_low_stock_count,
         unselected_low_reasons=unselected_reason_flags,
+        seasonal_advisory=build_seasonal_advisory(ctx.meta),
     )
 
 
