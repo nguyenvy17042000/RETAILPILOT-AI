@@ -163,7 +163,7 @@ class Settings:
     llm_api_key: str = ""
     llm_model: str = ""
     copilot_rate_limit_per_min: int = 30
-    copilot_monthly_quota_trial: int = 100
+    copilot_monthly_quota_trial: int = 50
     copilot_monthly_quota_paid: int = 1000
     ai_input_cost_per_1m_usd: float = 0.59
     ai_output_cost_per_1m_usd: float = 0.79
@@ -363,7 +363,7 @@ class Settings:
             llm_api_key=_env_str("LLM_API_KEY", "", file_env),
             llm_model=_env_str("LLM_MODEL", "", file_env),
             copilot_rate_limit_per_min=_env_int("COPILOT_RATE_LIMIT_PER_MIN", 30, file_env),
-            copilot_monthly_quota_trial=_env_int("COPILOT_MONTHLY_QUOTA_TRIAL", 100, file_env),
+            copilot_monthly_quota_trial=_env_int("COPILOT_MONTHLY_QUOTA_TRIAL", 50, file_env),
             copilot_monthly_quota_paid=_env_int("COPILOT_MONTHLY_QUOTA_PAID", 1000, file_env),
             ai_input_cost_per_1m_usd=_env_float("AI_INPUT_COST_PER_1M_USD", 0.59, file_env),
             ai_output_cost_per_1m_usd=_env_float("AI_OUTPUT_COST_PER_1M_USD", 0.79, file_env),

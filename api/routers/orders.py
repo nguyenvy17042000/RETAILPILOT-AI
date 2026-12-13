@@ -16,7 +16,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
-from api.auth import get_app_settings, get_current_store, get_current_user, require_active_subscription, require_store_owner
+from api.auth import (
+    get_app_settings,
+    get_current_store,
+    get_current_user,
+    require_active_subscription,
+    require_paid_plan_for_kiotviet,
+    require_store_owner,
+)
 from api.db import get_db
 from api.models import (
     AnalysisSnapshot,
@@ -1778,7 +1785,7 @@ def push_order_to_kiotviet(
     request: Request,
     _owner: User = Depends(require_store_owner),
     store: Store = Depends(get_current_store),
-    _sub: Subscription = Depends(require_active_subscription),
+    _sub: Subscription = Depends(require_paid_plan_for_kiotviet),
     db: Session = Depends(get_db),
 ) -> Any:
     """Create a Draft Purchase Order (PNxxxxxx) on live KiotViet for one supplier group."""

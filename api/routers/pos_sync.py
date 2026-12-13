@@ -11,7 +11,7 @@ from sqlalchemy.orm.attributes import flag_modified
 from api.auth import (
     get_app_settings,
     get_current_store,
-    require_connectable_subscription,
+    require_paid_plan_for_kiotviet,
     require_store_owner,
 )
 from api.db import get_db
@@ -164,7 +164,7 @@ def update_pos_sync_config(
     request: Request,
     _owner: User = Depends(require_store_owner),
     store: Store = Depends(get_current_store),
-    _sub: Subscription = Depends(require_connectable_subscription),
+    _sub: Subscription = Depends(require_paid_plan_for_kiotviet),
     db: Session = Depends(get_db),
 ) -> PosSyncConfigOut:
     """Save single-branch KiotViet / Sapo sync settings with encrypted API credentials."""
@@ -243,7 +243,7 @@ def discover_store_kiotviet(
     request: Request,
     _owner: User = Depends(require_store_owner),
     store: Store = Depends(get_current_store),
-    _sub: Subscription = Depends(require_connectable_subscription),
+    _sub: Subscription = Depends(require_paid_plan_for_kiotviet),
     db: Session = Depends(get_db),
 ) -> PosSyncDiscoverResponse:
     """Authenticate with KiotViet and discover active branches, suppliers, and catalog size (owner-only)."""
@@ -311,7 +311,7 @@ def test_store_pos_sync(
     request: Request,
     _owner: User = Depends(require_store_owner),
     store: Store = Depends(get_current_store),
-    _sub: Subscription = Depends(require_connectable_subscription),
+    _sub: Subscription = Depends(require_paid_plan_for_kiotviet),
     db: Session = Depends(get_db),
 ) -> PosSyncTestResponse:
     """Verify live KiotViet API handshake (requires real saved credentials)."""
@@ -363,7 +363,7 @@ def run_store_pos_sync(
     full_backfill: bool = Query(default=False),
     _owner: User = Depends(require_store_owner),
     store: Store = Depends(get_current_store),
-    _sub: Subscription = Depends(require_connectable_subscription),
+    _sub: Subscription = Depends(require_paid_plan_for_kiotviet),
     db: Session = Depends(get_db),
 ) -> PosSyncRunResponse:
     """Pull live sales & inventory from KiotViet and rebuild analytics snapshot."""

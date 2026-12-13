@@ -13,6 +13,7 @@ import {
   QrCode,
   ShieldCheck,
   SlidersHorizontal,
+  X,
 } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -154,7 +155,7 @@ export function PricingPage() {
 
   const data = pricingQuery.data;
   const trialDays = data?.trial_days ?? 14;
-  const trialAiQuota = data?.trial_ai_quota ?? 100;
+  const trialAiQuota = data?.trial_ai_quota ?? 50;
   const monthlyPlan = data?.plans.find((p) => p.plan_code === "starter_monthly");
   const yearlyPlan = data?.plans.find((p) => p.plan_code === "starter_yearly");
 
@@ -174,10 +175,13 @@ export function PricingPage() {
   };
 
   const trialFeatures = [
-    "Đầy đủ tính năng dự báo & lập đơn cho 1 cửa hàng",
+    "Dự báo nhu cầu & gợi ý nhập hàng cơ bản cho 1 cửa hàng",
     formatPlanAiQuotaLine(trialAiQuota, "trong kỳ dùng thử"),
-    "Hỗ trợ KiotViet & nhập tệp Excel / CSV",
-    "Không cần thẻ thanh toán",
+    "Chỉ hỗ trợ tải tệp Excel / CSV (không cần thẻ thanh toán)",
+  ];
+  const trialRestrictions = [
+    "Chưa hỗ trợ kết nối đồng bộ tự động KiotViet",
+    "Chưa hỗ trợ tạo phiếu nhập tạm trực tiếp lên KiotViet",
   ];
 
   const monthlyAiQuota = monthlyPlan?.ai_quota_monthly ?? 1000;
@@ -221,8 +225,8 @@ export function PricingPage() {
             Nhập hàng thông minh với chi phí hợp lý
           </h1>
           <p className="text-sm sm:text-base text-[#526058] leading-relaxed">
-            Trải nghiệm đầy đủ tính năng trong {trialDays} ngày miễn phí.
-            <br className="hidden sm:inline" /> Chỉ trả phí khi bạn sẵn sàng sử dụng lâu dài.
+            Trải nghiệm miễn phí {trialDays} ngày qua tệp Excel / CSV với {trialAiQuota} lượt Trợ lý AI.
+            <br className="hidden sm:inline" /> Nâng cấp gói trả phí để mở khóa kết nối tự động KiotViet và đầy đủ tính năng.
           </p>
         </section>
 
@@ -281,8 +285,13 @@ export function PricingPage() {
               <article className="bg-[#FFFFFF] border border-[#E3E7E4] rounded-[14px] p-6 flex flex-col justify-between gap-6">
                 <div className="space-y-5">
                   <div className="min-h-[54px] space-y-1">
-                    <h2 className="text-lg font-semibold text-[#111C16]">Dùng thử</h2>
-                    <p className="text-sm text-[#526058]">Trải nghiệm trước khi trả phí</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-lg font-semibold text-[#111C16]">Dùng thử (Miễn phí)</h2>
+                      <span className="px-2 py-0.5 rounded-[6px] bg-[#F4F6F5] border border-[#DCE3DF] text-[#526058] text-[11px] font-semibold">
+                        Giới hạn tính năng
+                      </span>
+                    </div>
+                    <p className="text-sm text-[#526058]">Chỉ dùng tải file Excel / CSV</p>
                   </div>
 
                   <div className="pt-4 border-t border-[#E3E7E4] min-h-[78px] space-y-1">
@@ -302,6 +311,16 @@ export function PricingPage() {
                           aria-hidden="true"
                         />
                         <span>{feature}</span>
+                      </li>
+                    ))}
+                    {trialRestrictions.map((limit) => (
+                      <li key={limit} className="flex items-start gap-2.5 text-sm text-[#84918A]">
+                        <X
+                          className="w-4 h-4 text-[#C0362C] shrink-0 mt-0.5"
+                          strokeWidth={1.8}
+                          aria-hidden="true"
+                        />
+                        <span>{limit}</span>
                       </li>
                     ))}
                   </ul>

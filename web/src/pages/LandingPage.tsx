@@ -766,7 +766,7 @@ export function LandingPage() {
                 Chi phí minh bạch cho cửa hàng
               </h2>
               <p className="text-sm sm:text-base text-[#526058] leading-relaxed">
-                Dùng thử miễn phí {trialDays} ngày đầy đủ tính năng. Không cần thẻ, không tự động thu phí.
+                Dùng thử miễn phí {trialDays} ngày qua tệp Excel / CSV (giới hạn 50 lượt Trợ lý AI). Nâng cấp gói trả phí để mở khóa đồng bộ KiotViet và đầy đủ tính năng.
               </p>
             </div>
             <Link
@@ -787,7 +787,7 @@ export function LandingPage() {
                   <span className="text-xs font-normal text-[#526058]"> / {trialDays} ngày</span>
                 </p>
                 <p className="text-xs sm:text-[13px] text-[#526058] leading-relaxed">
-                  Đầy đủ tính năng cho 1 cửa hàng (KiotViet hoặc Excel / CSV) và 100 lượt Trợ lý AI trong {trialDays} ngày.
+                  Gói cơ bản (giới hạn tính năng): chỉ hỗ trợ tải tệp Excel / CSV, 50 lượt hỏi Trợ lý AI trong {trialDays} ngày, chưa gồm kết nối tự động KiotViet.
                 </p>
               </div>
               <Link
@@ -856,8 +856,7 @@ export function LandingPage() {
               Bắt đầu lên đơn nhập hàng vừa đúng số vốn bạn có
             </h2>
             <p className="text-sm text-[#526058] leading-relaxed">
-              Dùng thử miễn phí {trialDays} ngày đầy đủ tính năng cho cửa hàng của bạn. Hỗ trợ kết nối
-              KiotViet hoặc nhập tệp Excel / CSV — không cần thẻ thanh toán.
+              Dùng thử miễn phí {trialDays} ngày bằng tệp Excel / CSV với 50 lượt hỏi Trợ lý AI — không cần thẻ thanh toán. Nâng cấp gói trả phí bất cứ lúc nào để mở khóa kết nối tự động KiotViet.
             </p>
           </div>
 

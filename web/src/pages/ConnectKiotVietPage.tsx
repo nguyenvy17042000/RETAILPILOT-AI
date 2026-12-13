@@ -176,19 +176,24 @@ export function ConnectKiotVietPage() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
+  const isPaidPlan =
+    subscription?.status === "active" &&
+    (subscription?.plan_code || "").trim().toLowerCase() !== "trial";
+
+  const requestedTab = searchParams.get("tab");
   const activeTab: "kiotviet" | "upload" =
-    searchParams.get("tab") === "upload" || searchParams.get("mode") === "excel"
+    requestedTab === "upload" || searchParams.get("mode") === "excel"
       ? "upload"
-      : "kiotviet";
+      : requestedTab === "kiotviet"
+        ? "kiotviet"
+        : isPaidPlan
+          ? "kiotviet"
+          : "upload";
 
   const handleSelectTab = (tab: "kiotviet" | "upload") => {
     const next = new URLSearchParams(searchParams);
     next.delete("mode");
-    if (tab === "upload") {
-      next.set("tab", "upload");
-    } else {
-      next.delete("tab");
-    }
+    next.set("tab", tab);
     setSearchParams(next, { replace: true });
   };
 
@@ -635,8 +640,17 @@ export function ConnectKiotVietPage() {
                           : "text-[#526058] hover:text-[#111C16]"
                       }`}
                     >
-                      <Link2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                      {isPaidPlan ? (
+                        <Link2 className="w-3.5 h-3.5 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+                      ) : (
+                        <Lock className="w-3.5 h-3.5 shrink-0 text-[#9A4A0B]" strokeWidth={1.8} aria-hidden="true" />
+                      )}
                       <span>Kết nối tự động KiotViet</span>
+                      {!isPaidPlan && (
+                        <span className="px-1.5 py-0.5 rounded-[5px] bg-[#FFF4E0] border border-[#EED096] text-[#9A4A0B] text-[10px] font-bold leading-none">
+                          Trả phí
+                        </span>
+                      )}
                     </button>
                     <button
                       type="button"
@@ -677,7 +691,7 @@ export function ConnectKiotVietPage() {
                   </div>
                 )}
 
-                {activeTab === "kiotviet" && (
+                {activeTab === "kiotviet" && isPaidPlan && (
                   <ol
                     aria-label="Tiến trình kết nối KiotViet 3 bước"
                     className="grid grid-cols-1 sm:grid-cols-3 gap-2"
@@ -724,6 +738,37 @@ export function ConnectKiotVietPage() {
               <div className="p-5 sm:p-8 space-y-6">
                 {activeTab === "upload" ? (
                   <ExcelDatasetUploadPanel initialScope={initialScope} />
+                ) : !isPaidPlan ? (
+                  <div className="rounded-[12px] border border-[#EFE0C4] bg-[#FFFDF7] p-6 sm:p-7 text-center space-y-4">
+                    <div className="w-12 h-12 mx-auto rounded-[12px] bg-[#FFF4E0] border border-[#EED096] text-[#9A4A0B] inline-flex items-center justify-center">
+                      <Lock className="w-6 h-6" strokeWidth={1.7} aria-hidden="true" />
+                    </div>
+                    <div className="space-y-1.5 max-w-[460px] mx-auto">
+                      <h2 className="text-base sm:text-lg font-semibold text-[#111C16]">
+                        Kết nối tự động KiotViet thuộc Gói Trả phí
+                      </h2>
+                      <p className="text-xs sm:text-sm text-[#526058] leading-relaxed">
+                        Ở gói <strong>Dùng thử miễn phí 14 ngày</strong> (giới hạn 50 lượt hỏi Trợ lý AI), bạn có thể đưa dữ liệu vào bằng <strong>tệp Excel / CSV</strong>. Nâng cấp gói Trả phí để mở khóa đồng bộ KiotViet tự động mỗi đêm và đẩy phiếu nhập tạm trực tiếp lên KiotViet.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                      <Link
+                        to="/app/checkout"
+                        className="min-h-[42px] px-5 rounded-[10px] bg-[#0F7B4F] hover:bg-[#0B613E] text-[#FFFFFF] text-sm font-semibold inline-flex items-center gap-2 transition-colors"
+                      >
+                        <span>Nâng cấp gói để mở khóa KiotViet</span>
+                        <ArrowRight className="w-4 h-4" strokeWidth={1.8} aria-hidden="true" />
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => handleSelectTab("upload")}
+                        className="min-h-[42px] px-4 rounded-[10px] border border-[#D4E6DC] bg-[#FFFFFF] hover:bg-[#F4F8F6] text-[#0F7B4F] text-sm font-semibold inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <FileSpreadsheet className="w-4 h-4" strokeWidth={1.8} aria-hidden="true" />
+                        <span>Tải file Excel / CSV ngay</span>
+                      </button>
+                    </div>
+                  </div>
                 ) : (
                   <>
                     {step === 1 && (
