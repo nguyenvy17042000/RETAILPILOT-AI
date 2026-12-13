@@ -114,16 +114,16 @@ def _default_plan_specs(settings: Settings) -> list[dict[str, Any]]:
         {
             "plan_code": "trial",
             "name": "Dùng thử miễn phí",
-            "description": "Trải nghiệm đầy đủ tính năng RetailPilot AI trong 14 ngày kể từ lần đồng bộ dữ liệu đầu tiên.",
+            "description": "Trải nghiệm cơ bản trong 14 ngày bằng tệp Excel / CSV (giới hạn 50 lượt hỏi Trợ lý AI, chưa gồm kết nối KiotViet).",
             "price_vnd": 0,
             "billing_cycle": "trial",
             "period_days": 14,
             "ai_quota_monthly": trial_quota,
             "features_json": [
-                "Dùng thử miễn phí 14 ngày sau lần đồng bộ dữ liệu đầu tiên",
-                f"{_format_int_vn(trial_quota)} lượt hỏi Trợ lý AI mỗi tháng",
+                "Dùng thử miễn phí 14 ngày (chỉ hỗ trợ tải tệp Excel / CSV)",
+                f"{_format_int_vn(trial_quota)} lượt hỏi Trợ lý AI trong kỳ dùng thử",
                 "Dự báo nhu cầu & gợi ý đơn nhập hàng tối ưu vốn",
-                "Không tự động thu phí sau khi hết hạn dùng thử",
+                "Chưa bao gồm kết nối đồng bộ tự động KiotViet",
             ],
             "is_public": False,
             "is_active": True,
@@ -219,6 +219,13 @@ def seed_default_subscription_plans(db: Session, settings: Settings) -> int:
             if int(existing.ai_quota_monthly) != int(spec["ai_quota_monthly"]):
                 existing.ai_quota_monthly = int(spec["ai_quota_monthly"])
                 row_changed = True
+            if plan_code == "trial":
+                if existing.description != spec["description"]:
+                    existing.description = spec["description"]
+                    row_changed = True
+                if existing.features_json != spec["features_json"]:
+                    existing.features_json = list(spec["features_json"])
+                    row_changed = True
             if row_changed:
                 existing.updated_at = now
                 db.add(existing)

@@ -331,13 +331,38 @@ def require_connectable_subscription(
     store: Store = Depends(get_current_store),
     db: Session = Depends(get_db),
 ) -> Subscription:
-    """Allow pending_activation, trialing, and active stores to connect POS or upload data; block expired with 402."""
+    """Allow pending_activation, trialing, and active stores to upload data; block expired with 402."""
     sub = db.scalar(select(Subscription).where(Subscription.store_id == store.id))
     eff_status = effective_subscription_status(sub)
     if sub is None or eff_status not in {"pending_activation", "trialing", "active"}:
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail="Gói dùng thử hoặc gói trả phí đã hết hạn. Vui lòng nâng cấp để tiếp tục.",
+        )
+    return sub
+
+
+def require_paid_plan_for_kiotviet(
+    store: Store = Depends(get_current_store),
+    db: Session = Depends(get_db),
+) -> Subscription:
+    """Restrict automated KiotViet API sync & draft PO push to paid active plans (Excel/CSV only on free trial)."""
+    sub = db.scalar(select(Subscription).where(Subscription.store_id == store.id))
+    eff_status = effective_subscription_status(sub)
+    if sub is None or eff_status == "expired":
+        raise HTTPException(
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
+            detail="Gói dịch vụ đã hết hạn. Vui lòng nâng cấp gói trả phí để kết nối KiotViet.",
+        )
+    plan_code = (getattr(sub, "plan_code", "") or "").strip().lower()
+    if eff_status != "active" or plan_code in {"", "trial"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=(
+                "Kết nối tự động KiotViet chỉ dành cho gói Trả phí. "
+                "Ở gói Dùng thử miễn phí, bạn hãy tải tệp Excel / CSV hoặc nâng cấp gói để mở khóa KiotViet."
+            ),
+            headers={"X-Error-Code": "PLAN_UPGRADE_REQUIRED"},
         )
     return sub
 
